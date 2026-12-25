@@ -15,8 +15,13 @@ object FeedCharsets {
     /** Кодировка по байтам и подсказке из заголовка Content-Type. */
     fun detect(bytes: ByteArray, contentTypeCharset: String? = null): Charset {
         bomCharset(bytes)?.let { return it }
+        // Явный charset в HTTP-заголовке главнее XML-декларации (RFC 7303);
+        // если сервер врёт — FeedParser пробует windows-1251 при «кракозябрах».
+        contentTypeCharset?.let { hint ->
+            val name = charsetFromContentType(hint) ?: hint.trim()
+            forNameOrNull(name)?.let { return it }
+        }
         xmlDeclarationCharset(bytes)?.let { return it }
-        contentTypeCharset?.let { name -> forNameOrNull(name)?.let { return it } }
         return StandardCharsets.UTF_8
     }
 

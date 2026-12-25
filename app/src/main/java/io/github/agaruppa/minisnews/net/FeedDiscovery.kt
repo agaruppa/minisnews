@@ -77,6 +77,8 @@ class FeedDiscovery(private val client: OkHttpClient) {
             val withScheme = when {
                 raw.startsWith("http://", true) || raw.startsWith("https://", true) -> raw
                 raw.startsWith("//") -> "https:$raw"
+                // чужую схему (ftp://, file://, content://) не переделываем в https
+                raw.contains("://") -> return null
                 else -> "https://$raw"
             }
             return try {

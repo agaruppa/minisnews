@@ -48,7 +48,8 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".debug"
+            // applicationId не меняем: и debug, и release — io.github.agaruppa.minisnews
+            isMinifyEnabled = false
         }
     }
 
@@ -104,6 +105,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.tests.junit)
+    testImplementation(libs.tests.androidx.test.core)
     testImplementation(libs.tests.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.room.testing)

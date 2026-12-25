@@ -24,9 +24,16 @@ class FeedCharsetsTest {
     }
 
     @Test
-    fun xmlDeclarationBeatsContentType() {
+    fun contentTypeBeatsXmlDeclaration() {
         val bytes = "<?xml version=\"1.0\" encoding=\"windows-1251\"?><rss/>".toByteArray(StandardCharsets.ISO_8859_1)
         val cs = FeedCharsets.detect(bytes, "utf-8")
+        assertEquals("utf-8", cs.name().lowercase())
+    }
+
+    @Test
+    fun xmlDeclarationUsedWhenNoContentTypeCharset() {
+        val bytes = "<?xml version=\"1.0\" encoding=\"windows-1251\"?><rss/>".toByteArray(StandardCharsets.ISO_8859_1)
+        val cs = FeedCharsets.detect(bytes, "text/xml")
         assertEquals("windows-1251", cs.name().lowercase())
     }
 

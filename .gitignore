@@ -13,4 +13,5 @@ captures/
 *.jks
 secrets.properties
 artifacts/
+logs/
 .DS_Store

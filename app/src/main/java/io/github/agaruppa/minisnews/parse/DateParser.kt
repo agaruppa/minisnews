@@ -28,11 +28,12 @@ object DateParser {
     )
 
     private val ZONES = mapOf(
+        // значения — смещения в минутах от UTC
         "gmt" to 0, "ut" to 0, "utc" to 0, "z" to 0,
-        "est" to -5, "edt" to -4, "cst" to -6, "cdt" to -5,
-        "mst" to -7, "mdt" to -6, "pst" to -8, "pdt" to -7,
-        "cet" to 1, "cest" to 2, "msk" to 3, "eet" to 2, "wet" to 0, "bst" to 1,
-        "ist" to 330, "jst" to 9,
+        "est" to -300, "edt" to -240, "cst" to -360, "cdt" to -300,
+        "mst" to -420, "mdt" to -360, "pst" to -480, "pdt" to -420,
+        "cet" to 60, "cest" to 120, "msk" to 180, "eet" to 120, "wet" to 0, "bst" to 60,
+        "ist" to 330, "jst" to 540,
     )
 
     /** epoch-миллисекунды или null. */

@@ -1,22 +1,24 @@
 package io.github.agaruppa.minisnews.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** Папка каналов (6.2). */
+/**
+ * Папка (раздел подписок). Схема БД — по документу проекта, раздел 6.1.
+ * Имена колонок в SQL — snake_case (как в документе), свойства Kotlin — camelCase.
+ */
 @Entity(tableName = "folders")
 data class FolderEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val name: String,
-    val position: Int = 0,
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "position") val position: Int = 0,
 )
 
-/**
- * Канал (6.2). `error` — текст последней ошибки загрузки (пусто/ null — всё хорошо),
- * `etag`/`lastModified` — для условных запросов (304 не переразбирается).
- */
+/** Канал (лента). */
 @Entity(
     tableName = "feeds",
     foreignKeys = [
@@ -28,31 +30,32 @@ data class FolderEntity(
         ),
     ],
     indices = [
-        Index(value = ["folder_id"], name = "idx_feeds_folder"),
-        Index(value = ["url"], name = "idx_feeds_url", unique = true),
+        Index(value = ["folder_id"]),
+        Index(value = ["url"], unique = true),
     ],
 )
 data class FeedEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val url: String,
-    val title: String? = null,
-    val siteUrl: String? = null,
-    val folderId: Long? = null,
-    val iconUrl: String? = null,
-    /** 0 — без квоты; N — показывать не больше N статей канала в день (показ, не загрузка). */
-    val dailyQuota: Int = 0,
-    val position: Int = 0,
-    val lastFetchedAt: Long? = null,
-    val etag: String? = null,
-    val lastModified: String? = null,
-    /** Текст последней ошибки загрузки/разбора. */
-    val error: String? = null,
-    val errorAt: Long? = null,
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "url") val url: String,
+    @ColumnInfo(name = "title") val title: String? = null,
+    @ColumnInfo(name = "site_url") val siteUrl: String? = null,
+    @ColumnInfo(name = "folder_id") val folderId: Long? = null,
+    @ColumnInfo(name = "icon_url") val iconUrl: String? = null,
+    /** 0 — без ограничения; иначе максимум новых статей в сутки. */
+    @ColumnInfo(name = "daily_quota") val dailyQuota: Int = 0,
+    @ColumnInfo(name = "position") val position: Int = 0,
+    @ColumnInfo(name = "last_fetched_at") val lastFetchedAt: Long? = null,
+    @ColumnInfo(name = "etag") val etag: String? = null,
+    @ColumnInfo(name = "last_modified") val lastModified: String? = null,
+    /** Текст последней ошибки загрузки/разбора; null — всё хорошо. */
+    @ColumnInfo(name = "error") val error: String? = null,
+    @ColumnInfo(name = "error_at") val errorAt: Long? = null,
 )
 
 /**
- * Статья (6.2). Лёгкая проекция для ленты: тяжёлый HTML лежит в [ArticleBodyEntity].
- * `publishedDay` — локальная дата вида 20261225, заполняется при вставке (под квоту и журнал).
+ * Статья.
+ * [publishedDay] — локальный день публикации в виде 20261225 (для быстрых выборок по дням).
  */
 @Entity(
     tableName = "articles",
@@ -65,45 +68,41 @@ data class FeedEntity(
         ),
     ],
     indices = [
-        Index(
-            value = ["feed_id", "published_day", "published_at"],
-            name = "idx_articles_feed_day",
-        ),
+        Index(value = ["feed_id", "published_day", "published_at"], name = "idx_articles_feed_day"),
+        Index(value = ["feed_id", "guid"], unique = true, name = "idx_articles_feed_guid"),
         Index(value = ["is_read", "published_at"], name = "idx_articles_read"),
         Index(value = ["is_starred"], name = "idx_articles_starred"),
         Index(value = ["url"], name = "idx_articles_url"),
-        Index(value = ["feed_id", "guid"], name = "idx_articles_feed_guid", unique = true),
+        Index(value = ["published_day"], name = "idx_articles_day"),
     ],
 )
 data class ArticleEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val feedId: Long,
-    /** GUID из ленты; если его нет — ссылка или заголовок (дедупликация). */
-    val guid: String,
-    val url: String? = null,
-    val title: String? = null,
-    val author: String? = null,
-    val publishedAt: Long,
-    /** 20261225 — локальная дата публикации. */
-    val publishedDay: Int,
-    val fetchedAt: Long,
-    val isRead: Boolean = false,
-    val isStarred: Boolean = false,
-    val readAt: Long? = null,
-    val summary: String? = null,
-    val imageUrl: String? = null,
-    /** true — полный текст уже загружен в article_bodies. */
-    val contentLoaded: Boolean = false,
-    val translatedTitle: String? = null,
-    val translatedLang: String? = null,
-    val cleanedAt: Long? = null,
-    val contentHash: String? = null,
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "feed_id") val feedId: Long,
+    /** GUID из ленты; если его нет — ссылка на статью. Уникален внутри канала. */
+    @ColumnInfo(name = "guid") val guid: String,
+    @ColumnInfo(name = "url") val url: String? = null,
+    @ColumnInfo(name = "title") val title: String? = null,
+    @ColumnInfo(name = "author") val author: String? = null,
+    @ColumnInfo(name = "published_at") val publishedAt: Long,
+    @ColumnInfo(name = "published_day") val publishedDay: Int,
+    @ColumnInfo(name = "fetched_at") val fetchedAt: Long,
+    @ColumnInfo(name = "is_read") val isRead: Boolean = false,
+    @ColumnInfo(name = "is_starred") val isStarred: Boolean = false,
+    @ColumnInfo(name = "read_at") val readAt: Long? = null,
+    @ColumnInfo(name = "summary") val summary: String? = null,
+    @ColumnInfo(name = "image_url") val imageUrl: String? = null,
+    /** true — полный текст уже лежит в article_bodies. */
+    @ColumnInfo(name = "content_loaded") val contentLoaded: Boolean = false,
+    // --- резерв под этап 2 (перевод, очистка, дедупликация по содержимому) ---
+    @ColumnInfo(name = "translated_title") val translatedTitle: String? = null,
+    @ColumnInfo(name = "translated_lang") val translatedLang: String? = null,
+    @ColumnInfo(name = "cleaned_at") val cleanedAt: Long? = null,
+    @ColumnInfo(name = "content_hash") val contentHash: String? = null,
 )
 
-/**
- * Тяжёлые поля статьи (6.2). `content_text` — резерв под FTS4 (unicode61) этапа 2:
- * таблица-индекс `articles_fts` будет ссылаться на этот столбец, схема БД уже готова.
- */
+/** Полный текст статьи (вынесен из articles, чтобы список читался быстро). */
 @Entity(
     tableName = "article_bodies",
     foreignKeys = [
@@ -116,8 +115,10 @@ data class ArticleEntity(
     ],
 )
 data class ArticleBodyEntity(
-    @PrimaryKey val articleId: Long,
-    val contentHtml: String? = null,
-    val contentText: String? = null,
-    val translatedHtml: String? = null,
+    @PrimaryKey
+    @ColumnInfo(name = "article_id") val articleId: Long,
+    @ColumnInfo(name = "content_html") val contentHtml: String? = null,
+    /** Чистый текст — зарезервирован под FTS4 (этап 2). */
+    @ColumnInfo(name = "content_text") val contentText: String? = null,
+    @ColumnInfo(name = "translated_html") val translatedHtml: String? = null,
 )

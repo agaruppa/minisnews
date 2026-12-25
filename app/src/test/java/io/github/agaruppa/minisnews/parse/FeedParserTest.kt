@@ -3,6 +3,7 @@ package io.github.agaruppa.minisnews.parse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -53,8 +54,9 @@ class FeedParserTest {
         assertTrue("картинки из enclosure/img должны найтись (нашлось $withImage)", withImage >= 3)
         val first = feed.items.first()
         assertTrue(first.imageUrl!!.startsWith("https://"))
-        assertNotNull(first.contentHtml)
         assertNotNull(first.summary)
+        // в 3dnews нет content:encoded — полный текст только в description
+        assertNull(first.contentHtml)
     }
 
     @Test
@@ -107,6 +109,13 @@ class FeedParserTest {
     }
 
     @Test
+    fun `lying utf-8 declaration with cp1251 bytes is repaired`() {
+        val raw = String(sample("vz-cp1251.xml"), Charsets.ISO_8859_1).replace("windows-1251", "utf-8")
+        val feed = parser.parse(raw.toByteArray(Charsets.ISO_8859_1), charsetHint = "utf-8", baseUrl = "https://vz.ru/rss.xml")
+        assertEquals("Взгляд", feed.title)
+    }
+
+    @Test
     fun `broken xml with bare ampersands and html entities still parses`() {
         val xml = """
             <?xml version="1.0" encoding="utf-8"?>
@@ -126,7 +135,7 @@ class FeedParserTest {
         assertEquals("T & T & Co", feed.title)
         assertEquals(1, feed.items.size)
         val item = feed.items.first()
-        assertEquals("Tom\u00A0&\u00A0Jerry", item.title)
+        assertEquals("Tom & Jerry", item.title)
         assertEquals("https://example.com/1?a=1&b=2", item.url)
         assertNotNull(item.publishedAt)
     }

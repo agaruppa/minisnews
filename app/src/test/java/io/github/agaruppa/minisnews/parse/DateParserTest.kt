@@ -27,7 +27,7 @@ class DateParserTest {
 
     @Test
     fun `rfc822 with named zone`() {
-        val expected = Instant.parse("2026-12-25T18:00:00Z").toEpochMilli()
+        val expected = Instant.parse("2026-12-25T15:00:00Z").toEpochMilli()
         assertEquals(expected, DateParser.parse("Thu, 25 Dec 2026 10:00:00 EST"))
     }
 

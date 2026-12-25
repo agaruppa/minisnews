@@ -48,6 +48,7 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 
 tests-junit = { module = "junit:junit", version.ref = "junit" }
 tests-robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+tests-androidx-test-core = { module = "androidx.test:core", version = "1.7.0" }
 
 [plugins]
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

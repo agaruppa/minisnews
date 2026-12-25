@@ -33,6 +33,13 @@ app/src/main/java/io/github/agaruppa/minisnews/
 app/src/test/               JVM/Robolectric тесты (образцы реальных лент в resources/feeds)
 ```
 
+## Состояние (этап 1)
+
+- `./gradlew :app:testDebugUnitTest` — 55 тестов, 0 падений (парсер 4 форматов, даты, кодировки, Room, тема лончера, автопоиск ленты).
+- `./gradlew :app:assembleDebug` — APK собирается, `io.github.agaruppa.minisnews` 0.1.0 (1), minSdk 30, targetSdk 36.
+- Схема Room экспортируется в `app/schemas/` (версия 1) — база для будущих миграций.
+- FTS4 (`unicode61`) отложен на этап 2; под него уже заведена колонка `article_bodies.content_text`.
+
 ## Сборка и тесты
 
 Требуется JDK 21 и Android SDK (platform 37, build-tools 37.0.0).

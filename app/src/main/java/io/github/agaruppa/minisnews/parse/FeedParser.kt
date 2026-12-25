@@ -24,7 +24,14 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
 
     fun parse(bytes: ByteArray, charsetHint: String? = null, baseUrl: String? = null): ParsedFeed {
         val charset = FeedCharsets.detect(bytes, charsetHint)
-        val text = String(bytes, charset)
+        var text = String(bytes, charset)
+        if (text.contains('\uFFFD')) {
+            // «кракозябры»: сервер объявил UTF-8, а байты — windows-1251
+            FeedCharsets.forNameOrNull("windows-1251")?.let { alt ->
+                val altText = String(bytes, alt)
+                if (!altText.contains('\uFFFD')) text = altText
+            }
+        }
         var firstError: Throwable? = null
         for (aggressive in listOf(false, true)) {
             val cleaned = XmlSanitizer.sanitize(text, aggressive)
@@ -69,6 +76,8 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                     readItemField(parser, raw, local, item)
                 } else {
                     when (raw) {
+                        // контейнеры: внутрь них надо зайти, а не пропускать целиком
+                        "channel", "feed", "rss", "rdf" -> {}
                         "title" -> if (feedTitle == null) feedTitle = Text.clean(readText(parser))
                         "link" -> feedSiteUrl = feedSiteUrl ?: readLink(parser, baseUrl, null)
                         "link:atom" -> readLink(parser, baseUrl, null)
