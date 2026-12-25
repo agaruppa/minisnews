@@ -2,6 +2,10 @@ package io.github.agaruppa.minisnews.ai
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -14,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.net.InetSocketAddress
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -276,5 +281,56 @@ class AiClientTest {
         val ids = AiProviders.all.map { it.id }
         assertTrue(ids.containsAll(listOf("openai", "anthropic", "gemini", "deepseek", "openrouter", "groq", "mistral", "xai", "custom")))
         assertTrue("у всех пресетов есть название", AiProviders.all.all { it.title.isNotBlank() })
+    }
+
+    @Test
+    fun cancellingCoroutineCancelsHttpCall() = runBlocking {
+        // Отдельный сервер: обработчик «висит» пять секунд, клиент обязан отмениться сразу.
+        val slowHits = AtomicInteger(0)
+        val slow = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        slow.executor = Executors.newCachedThreadPool()
+        slow.createContext("/") { ex: HttpExchange ->
+            slowHits.incrementAndGet()
+            runCatching { ex.requestBody.readBytes() }
+            try {
+                Thread.sleep(5_000)
+                val bytes = """{"choices":[{"message":{"content":"ok"}}]}""".toByteArray()
+                ex.sendResponseHeaders(200, bytes.size.toLong())
+                ex.responseBody.use { it.write(bytes) }
+            } catch (e: Exception) {
+                // соединение закрыто отменой — это и ожидаем
+            } finally {
+                runCatching { ex.close() }
+            }
+        }
+        slow.start()
+        try {
+            val ok = OkHttpClient()
+            val slowClient = AiClient(ok, retryPauseMs = 1L)
+            val slowCfg = AiConfig(
+                AiApiKind.OPENAI,
+                "http://127.0.0.1:${slow.address.port}",
+                "test-model",
+                "test-key",
+            )
+            val job = launch(Dispatchers.Default) { slowClient.chat(slowCfg, "system", "user") }
+            val deadline = System.currentTimeMillis() + 5_000
+            while (slowHits.get() == 0 && System.currentTimeMillis() < deadline) delay(20)
+            assertEquals("запрос дошёл до сервера", 1, slowHits.get())
+
+            val started = System.currentTimeMillis()
+            job.cancelAndJoin()
+            val elapsed = System.currentTimeMillis() - started
+            assertTrue("отмена не ждёт ответа сервера (${elapsed} мс)", elapsed < 2_000)
+            assertTrue("задача отменена", job.isCancelled)
+            assertEquals("повторов и второго запроса не было", 1, slowHits.get())
+
+            // call.cancel() дошёл до OkHttp: вызов ушёл из диспетчера, а не висит до таймаута.
+            val waitUntil = System.currentTimeMillis() + 3_000
+            while (ok.dispatcher.runningCallsCount() > 0 && System.currentTimeMillis() < waitUntil) delay(20)
+            assertEquals("активных вызовов не осталось", 0, ok.dispatcher.runningCallsCount())
+        } finally {
+            slow.stop(0)
+        }
     }
 }

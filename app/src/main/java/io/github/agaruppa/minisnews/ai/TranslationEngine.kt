@@ -197,12 +197,24 @@ class TranslationEngine(
             return TranslateOutcome.Failed("ИИ не настроен: укажите провайдера, адрес, модель и ключ")
         }
 
-        val sourceHtml = body?.contentHtml?.takeIf { it.isNotBlank() } ?: article.summary
-        if (sourceHtml.isNullOrBlank()) return TranslateOutcome.Failed("У статьи нет текста для перевода")
+        val sourceHtml = body?.contentHtml?.takeIf { it.isNotBlank() }
+        // Тела нет — берём текстовый контент из ленты: тот же, что читалка показывает
+        // через plainFallback (сначала content_text, потом summary статьи).
+        val plain = body?.contentText?.takeIf { it.isNotBlank() }
+            ?: article.summary?.takeIf { it.isNotBlank() }
+        if (sourceHtml == null && plain == null) {
+            return TranslateOutcome.Failed("У статьи нет текста для перевода")
+        }
 
         // Разбор и чистка — Dispatchers.Default, сеть — внутри AiClient (IO).
         val input = withContext(Dispatchers.Default) {
-            val raw = ArticleBlocks.fromHtml(sourceHtml, article.url)
+            // HTML тела разбираем как HTML; если тела нет (или из него не вышло блоков),
+            // собираем блоки из plain-text: иначе статья без article_bodies не переводится.
+            val raw = if (sourceHtml != null) {
+                ArticleBlocks.fromHtml(sourceHtml, article.url)
+            } else {
+                ArticleBlocks.fromHtml(plain, article.url).ifEmpty { ArticleBlocks.fromPlainText(plain) }
+            }
             val blocks = if (s.cleanArticles) {
                 AdStrip.stripBlocks(raw, AdStripOptions(enabled = true))
             } else {

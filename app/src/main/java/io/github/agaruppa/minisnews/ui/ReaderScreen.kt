@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,12 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
 
     LaunchedEffect(articleId) { state.load() }
+
+    // Закрытие читалки (ТЗ §4.4): незавершённый перевод отменяем — запрос не висит
+    // в фоне и дневной лимит символов не списывается.
+    DisposableEffect(state) {
+        onDispose { state.cancelTranslate() }
+    }
 
     fun openUrl(url: String) {
         runCatching {

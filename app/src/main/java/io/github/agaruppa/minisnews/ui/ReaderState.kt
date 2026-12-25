@@ -7,7 +7,9 @@ import io.github.agaruppa.minisnews.ai.TranslateWhen
 import io.github.agaruppa.minisnews.data.FullTextService
 import io.github.agaruppa.minisnews.parse.ArticleBlock
 import io.github.agaruppa.minisnews.parse.ArticleBlocks
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,6 +71,9 @@ class ReaderState(private val app: App, private val articleId: Long) {
     val ui: StateFlow<ReaderUi> = _ui.asStateFlow()
 
     private var started = false
+
+    /** Задача перевода: её отменяет закрытие читалки (ТЗ §4.4). */
+    private var translateJob: Job? = null
 
     fun load() {
         if (started) return
@@ -189,37 +194,53 @@ class ReaderState(private val app: App, private val articleId: Long) {
     fun translate(force: Boolean = false) {
         if (_ui.value.translating) return
         _ui.update { it.copy(translating = true, translateError = null, translateNotice = null) }
-        app.appScope.launch {
-            when (val outcome = app.translationEngine.translate(articleId, force)) {
-                is TranslateOutcome.Done -> _ui.update {
-                    it.copy(
-                        translating = false,
-                        translatedTitle = outcome.title,
-                        translatedBlocks = outcome.blocks,
-                        hasTranslation = true,
-                        showTranslation = true,
-                        translateError = null,
-                        translateNotice = when {
-                            outcome.cached -> "Перевод взят из кэша"
-                            outcome.cleaned -> "Готово: перевод и очистка, ${outcome.chars} знаков"
-                            else -> "Готово: перевод, ${outcome.chars} знаков"
-                        },
-                    )
-                }
+        translateJob = app.appScope.launch {
+            try {
+                when (val outcome = app.translationEngine.translate(articleId, force)) {
+                    is TranslateOutcome.Done -> _ui.update {
+                        it.copy(
+                            translating = false,
+                            translatedTitle = outcome.title,
+                            translatedBlocks = outcome.blocks,
+                            hasTranslation = true,
+                            showTranslation = true,
+                            translateError = null,
+                            translateNotice = when {
+                                outcome.cached -> "Перевод взят из кэша"
+                                outcome.cleaned -> "Готово: перевод и очистка, ${outcome.chars} знаков"
+                                else -> "Готово: перевод, ${outcome.chars} знаков"
+                            },
+                        )
+                    }
 
-                is TranslateOutcome.Failed -> _ui.update {
-                    it.copy(
-                        translating = false,
-                        translateError = outcome.message,
-                        translateNotice = outcome.message,
-                    )
-                }
+                    is TranslateOutcome.Failed -> _ui.update {
+                        it.copy(
+                            translating = false,
+                            translateError = outcome.message,
+                            translateNotice = outcome.message,
+                        )
+                    }
 
-                is TranslateOutcome.Skipped -> _ui.update {
-                    it.copy(translating = false, translateError = null, translateNotice = outcome.reason)
+                    is TranslateOutcome.Skipped -> _ui.update {
+                        it.copy(translating = false, translateError = null, translateNotice = outcome.reason)
+                    }
                 }
+            } catch (e: CancellationException) {
+                // Читалку закрыли: запрос оборван, лимит не списан, экрана уже нет.
+                _ui.update { it.copy(translating = false) }
+                throw e
             }
         }
+    }
+
+    /**
+     * Закрытие читалки (ТЗ §4.4): незавершённый перевод отменяется, чтобы запрос к модели
+     * не висел в фоне и не списывал дневной лимит символов.
+     */
+    fun cancelTranslate() {
+        translateJob?.cancel()
+        translateJob = null
+        if (_ui.value.translating) _ui.update { it.copy(translating = false) }
     }
 
     /** Переключатель «оригинал ↔ перевод» — доступен всегда, когда перевод есть. */

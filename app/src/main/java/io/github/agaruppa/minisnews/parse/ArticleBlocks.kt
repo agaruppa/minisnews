@@ -57,6 +57,22 @@ object ArticleBlocks {
         plainText(fromHtml(html, baseUrl))
 
     /**
+     * Чистый текст (без разметки) → блоки: по абзацу на непустую строку. Нужен для статей,
+     * у которых нет тела в `article_bodies` — в ленте пришёл только текст, и читалка
+     * показывает его как `plainFallback`; переводить такой текст тоже надо.
+     */
+    fun fromPlainText(text: String?): List<ArticleBlock> {
+        if (text.isNullOrBlank()) return emptyList()
+        val out = ArrayList<ArticleBlock>()
+        for (raw in text.split('\n')) {
+            val line = SPACES.replace(raw, " ").trim()
+            if (line.isEmpty()) continue
+            out.add(ArticleBlock.Paragraph(listOf(TextRun(line))))
+        }
+        return out
+    }
+
+    /**
      * Блоки → HTML (для кэша перевода в article_bodies.translated_html). Текст
      * экранируется, ссылки и оформление не сохраняются: переведённый текст приходит
      * от модели простым.

@@ -54,6 +54,8 @@ class TranslationEngineTest {
     private val client = AiClient(OkHttpClient(), retryPauseMs = 1L)
 
     private var articleId = 0L
+    private var plainArticleId = 0L
+    private var emptyArticleId = 0L
     private val base: String get() = "http://127.0.0.1:${server.address.port}"
 
     private val sourceHtml = "<p>Apple rewrote notifications in iOS and explained why users need this change.</p>" +
@@ -115,7 +117,58 @@ class TranslationEngineTest {
             ),
             etag = null, lastModified = null, now = 1_700_000_000_000L,
         )
-        articleId = repo.journal(false, false, null, null, 10).first().first().id
+        articleId = repo.journal(false, false, feedId, null, 10).first().first().id
+
+        // Статья без article_bodies: в ленте пришёл только текст (plain-text summary).
+        val plainFeedId = repo.addFeed("https://example.org/plain", "Канал без тела")
+        repo.saveParsedFeed(
+            plainFeedId,
+            ParsedFeed(
+                format = FeedFormat.RSS2,
+                title = "Канал без тела",
+                siteUrl = null,
+                items = listOf(
+                    ParsedItem(
+                        guid = "g-plain",
+                        title = "Apple rewrote notifications in iOS",
+                        url = "https://example.org/plain-1",
+                        author = null,
+                        publishedAt = 1_600_000_000_000L,
+                        summary = "Apple rewrote notifications in iOS and explained why users need this change.\n" +
+                            "The company says the update will roll out to all users by the end of the month.",
+                        contentHtml = null,
+                        imageUrl = null,
+                    ),
+                ),
+            ),
+            etag = null, lastModified = null, now = 1_600_000_000_000L,
+        )
+        plainArticleId = repo.journal(false, false, plainFeedId, null, 10).first().first().id
+
+        // Статья вообще без текста: ни тела, ни summary — переводить нечего.
+        val emptyFeedId = repo.addFeed("https://example.org/empty", "Пустой канал")
+        repo.saveParsedFeed(
+            emptyFeedId,
+            ParsedFeed(
+                format = FeedFormat.RSS2,
+                title = "Пустой канал",
+                siteUrl = null,
+                items = listOf(
+                    ParsedItem(
+                        guid = "g-empty",
+                        title = "Apple rewrote notifications in iOS",
+                        url = "https://example.org/empty-1",
+                        author = null,
+                        publishedAt = 1_500_000_000_000L,
+                        summary = null,
+                        contentHtml = null,
+                        imageUrl = null,
+                    ),
+                ),
+            ),
+            etag = null, lastModified = null, now = 1_500_000_000_000L,
+        )
+        emptyArticleId = repo.journal(false, false, emptyFeedId, null, 10).first().first().id
 
         settings.setAiProvider("custom")
         settings.setAiBaseUrl(base)
@@ -233,6 +286,32 @@ class TranslationEngineTest {
         assertTrue(repo.translationCacheSize().second == 0L)
         val article = repo.article(articleId)!!
         assertTrue(article.translatedTitle == null && article.translatedLang == null)
+    }
+
+    @Test
+    fun translatesPlainTextFromFeedWhenNoBody() = runBlocking {
+        // Тела в article_bodies нет — берём текстовый контент из ленты (plain-text summary).
+        assertTrue("тела нет", repo.body(plainArticleId) == null)
+        val r = engine.translate(plainArticleId)
+        assertTrue("ожидали Done, получили $r", r is TranslateOutcome.Done)
+        r as TranslateOutcome.Done
+        assertFalse(r.cached)
+        assertEquals(2, r.blocks.size)
+        assertEquals("один запрос к провайдеру", 1, hits.get())
+
+        // Кэш перевода лёг в БД даже без строки article_bodies: повторно токены не тратятся.
+        val html = repo.body(plainArticleId)!!.translatedHtml
+        assertTrue("перевод в кэше: $html", html!!.contains("<p>"))
+        val second = engine.translate(plainArticleId) as TranslateOutcome.Done
+        assertTrue("второй вызов из кэша", second.cached)
+        assertEquals("в сеть не ходили", 1, hits.get())
+    }
+
+    @Test
+    fun articleWithoutAnyTextStillFails() = runBlocking {
+        val r = engine.translate(emptyArticleId) as TranslateOutcome.Failed
+        assertTrue("сообщение про отсутствие текста: ${r.message}", r.message.contains("нет текста"))
+        assertEquals("в сеть не ходили", 0, hits.get())
     }
 
     private fun todayKey(): Int {

@@ -150,28 +150,31 @@ object AdStrip {
         if (!options.enabled) return root
         val originalChars = root.text().length
         val work = root.clone()
-        val lead = leadingParagraph(work)
+        val ctx = Context(leadingParagraph(work))
+        // Признак «настоящий рекламный контейнер» снимаем ДО чистки: служебные теги
+        // (form/button/iframe) и каркас (aside) к моменту решения уже вырезаны.
+        ctx.markAdContainers(work)
 
         dropComments(work)
         dropTags(work, JUNK_TAGS)
         dropFrame(work)
 
         if (options.ads) {
-            dropByToken(work, AD_TOKEN, lead)
-            dropByToken(work, PREFERRED_SOURCE_TOKEN, lead)
+            dropByToken(work, AD_TOKEN, ctx)
+            dropByToken(work, PREFERRED_SOURCE_TOKEN, ctx)
             dropPreferredSourceLinks(work)
             dropAdLinks(work)
         }
         if (options.trackers) dropTrackers(work)
         if (options.related) {
-            dropByToken(work, RELATED_TOKEN, lead)
-            dropByText(work, RELATED_TEXT, lead)
+            dropByToken(work, RELATED_TOKEN, ctx)
+            dropByText(work, RELATED_TEXT, ctx)
         }
         if (options.subscriptions) {
-            dropByToken(work, SUBSCRIPTION_TOKEN, lead)
-            dropByText(work, SUBSCRIPTION_TEXT, lead)
+            dropByToken(work, SUBSCRIPTION_TOKEN, ctx)
+            dropByText(work, SUBSCRIPTION_TEXT, ctx)
         }
-        if (options.shares) dropByToken(work, SHARE_TOKEN, lead)
+        if (options.shares) dropByToken(work, SHARE_TOKEN, ctx)
 
         dropEmpty(work)
 
@@ -268,7 +271,7 @@ object AdStrip {
         el.select("p").any { it.text().length >= CONTENT_PARAGRAPH }
 
     /** Удаляет элементы, у которых токен class/id попадает под правило. */
-    private fun dropByToken(root: Element, regex: Regex, lead: Element?) {
+    private fun dropByToken(root: Element, regex: Regex, ctx: Context) {
         val found = ArrayList<Element>()
         for (el in root.allElements) {
             if (el === root) continue
@@ -278,14 +281,14 @@ object AdStrip {
                 continue
             }
             if (hasContentParagraph(el)) continue
-            if (isProtected(el, lead)) continue
+            if (isProtected(el, ctx)) continue
             found.add(el)
         }
         for (el in found) if (inside(el, root)) el.remove()
     }
 
     /** Удаляет контейнеры, чей текст начинается с маркера («Читайте также», «Подписывайтесь»). */
-    private fun dropByText(root: Element, regex: Regex, lead: Element?) {
+    private fun dropByText(root: Element, regex: Regex, ctx: Context) {
         val found = ArrayList<Element>()
         for (el in root.allElements) {
             if (el === root) continue
@@ -297,7 +300,7 @@ object AdStrip {
             if (el.select("p").size > 1) continue
             // и обёртку с полноценным абзацем тоже не трогаем
             if (hasContentParagraph(el)) continue
-            if (isProtected(el, lead)) continue
+            if (isProtected(el, ctx)) continue
             found.add(el)
         }
         // сносим самые внешние: если родитель уже помечен, ребёнок не нужен
@@ -475,29 +478,48 @@ object AdStrip {
         root.select("p").firstOrNull { it.text().trim().length >= 40 }
 
     /**
-     * Настоящий рекламный/подписной контейнер: в классе или id есть рекламный токен либо
-     * внутри форма, кнопка, фрейм. Такую обёртку лида сносим даже с лидом внутри — иначе
-     * блок «подпишитесь на рассылку» с формой навсегда останется в статье.
+     * Что нужно знать правилам об исходном дереве: вводный абзац статьи и элементы,
+     * которые ДО чистки были настоящими рекламными контейнерами (внутри форма, кнопка,
+     * фрейм или aside). Служебные теги к моменту решения уже вырезаны, поэтому признак
+     * снимается заранее, по нетронутой копии.
      */
-    private fun looksLikeAdContainer(el: Element): Boolean {
-        val marks = (el.className() + " " + el.id()).trim()
-        if (marks.isNotEmpty()) {
-            for (token in listOf(AD_TOKEN, PREFERRED_SOURCE_TOKEN, RELATED_TOKEN, SUBSCRIPTION_TOKEN, SHARE_TOKEN)) {
-                if (token.containsMatchIn(marks)) return true
+    private class Context(val lead: Element?) {
+
+        private val adContainers = java.util.IdentityHashMap<Element, Boolean>()
+
+        fun markAdContainers(root: Element) {
+            for (el in root.allElements) {
+                if (el.selectFirst("form, button, iframe, aside, input, select, textarea") != null) {
+                    adContainers[el] = true
+                }
             }
         }
-        return el.selectFirst("form, button, iframe, aside") != null
+
+        fun wasAdContainer(el: Element): Boolean = adContainers.containsKey(el)
     }
 
-    private fun isProtected(el: Element, lead: Element?): Boolean {
-        if (lead == null) return false
+    /**
+     * Внутри обёртки нет другого текста, кроме лид-абзаца: значит это обёртка лида,
+     * а не рекламный блок, как бы ни назывался её class/id (`promo-block` и подобные).
+     */
+    private fun onlyLeadInside(el: Element, lead: Element): Boolean {
+        val leadText = lead.text().trim()
+        if (leadText.isEmpty()) return false
+        return el.text().trim() == leadText
+    }
+
+    private fun isProtected(el: Element, ctx: Context): Boolean {
+        val lead = ctx.lead ?: return false
         if (el === lead) return true
-        // Ближайший предок лида — его обёртка. Сносить её нельзя независимо от длины
-        // текста: иначе короткий лид (≤200 знаков) исчезает вместе с обёрткой-рекламой.
         if (lead.parent() === el) {
-            // Обёртка лида защищена независимо от длины текста, кроме одного случая:
-            // это настоящий рекламный/подписной контейнер и внутри нет статьи (>200 знаков).
-            return !looksLikeAdContainer(el) || el.text().length > 200
+            // Ближайший предок лида — его обёртка. Рекламный токен в class/id сам по себе
+            // не повод сносить её вместе с лидом: если внутри нет ничего, кроме лида
+            // (служебная обвязка уже вырезана), обёртка защищена независимо от длины текста.
+            // Настоящий рекламный контейнер (форма, кнопка, фрейм, aside внутри) сносим.
+            if (ctx.wasAdContainer(el)) return false
+            if (onlyLeadInside(el, lead)) return true
+            // В обёртке есть и другой текст: это контейнер статьи, а не рекламная плашка.
+            return el.text().length > 200
         }
         if (el.select("p").any { it === lead }) {
             // более дальний предок, в котором лежит вводный абзац: сносим только если

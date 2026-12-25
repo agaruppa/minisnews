@@ -103,4 +103,22 @@ class ArticleBlocksTest {
         }
         assertEquals("Только текст", text.trim())
     }
+
+    @Test
+    fun plainTextBecomesParagraphBlocks() {
+        // Текстовый контент из ленты (без HTML) — источник блоков для статьи без article_bodies.
+        val text = "Первый абзац текста из ленты.\n\n  Второй   абзац,\nс переносом строки.\n   \n"
+        val blocks = ArticleBlocks.fromPlainText(text)
+        assertEquals(3, blocks.size)
+        val texts = blocks.map { (it as ArticleBlock.Paragraph).runs.joinToString("") { run -> run.text } }
+        assertEquals("Первый абзац текста из ленты.", texts[0])
+        assertEquals("Второй абзац,", texts[1])
+        assertEquals("с переносом строки.", texts[2])
+    }
+
+    @Test
+    fun blankPlainTextGivesEmptyList() {
+        assertTrue(ArticleBlocks.fromPlainText(null).isEmpty())
+        assertTrue(ArticleBlocks.fromPlainText("   \n  \n").isEmpty())
+    }
 }

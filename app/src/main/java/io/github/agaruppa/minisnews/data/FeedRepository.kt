@@ -182,7 +182,13 @@ class FeedRepository(private val db: AppDatabase) {
     suspend fun saveTranslation(articleId: Long, title: String?, lang: String, html: String) {
         db.withTransaction {
             articleDao.setTranslatedTitle(articleId, title?.takeIf { it.isNotBlank() }, lang)
-            articleDao.setTranslatedHtml(articleId, html)
+            // У статьи может не быть строки article_bodies (текст пришёл только из ленты):
+            // UPDATE по ней ничего не меняет, и кэш перевода терялся бы — заводим строку.
+            if (articleDao.body(articleId) == null) {
+                articleDao.upsertBody(ArticleBodyEntity(articleId = articleId, translatedHtml = html))
+            } else {
+                articleDao.setTranslatedHtml(articleId, html)
+            }
         }
     }
 

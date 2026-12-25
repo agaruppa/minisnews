@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.ai.AiProviders
@@ -280,6 +281,8 @@ fun AiSettingsSection(
                         onValueChange = { text = it },
                         singleLine = true,
                         label = { Text("Новый ключ") },
+                        // Ключ не показываем на экране: только точки.
+                        visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
