@@ -1,0 +1,480 @@
+package io.github.agaruppa.minisnews.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.data.db.FeedEntity
+import io.github.agaruppa.minisnews.data.db.FolderEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Подписки (3.3): каналы, сгруппированные по папкам; добавить канал (URL или адрес сайта),
+ * переименовать, перенести в папку, удалить с подтверждением; папки; импорт/экспорт OPML.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
+    val state = remember { SubscriptionsState(app) }
+    val feeds by state.feeds.collectAsStateWithLifecycle()
+    val folders by state.folders.collectAsStateWithLifecycle()
+    val unread by state.unreadByFeed.collectAsStateWithLifecycle()
+    val refresh by state.refresh.collectAsStateWithLifecycle()
+    val adding by state.adding.collectAsStateWithLifecycle()
+    val message by state.message.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var showAddFeed by remember { mutableStateOf(false) }
+    var showAddFolder by remember { mutableStateOf(false) }
+    var renameFeed by remember { mutableStateOf<FeedEntity?>(null) }
+    var moveFeed by remember { mutableStateOf<FeedEntity?>(null) }
+    var deleteFeed by remember { mutableStateOf<FeedEntity?>(null) }
+    var renameFolder by remember { mutableStateOf<FolderEntity?>(null) }
+    var deleteFolder by remember { mutableStateOf<FolderEntity?>(null) }
+
+    val openOpml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                }
+                if (text.isNullOrBlank()) state.say("Не удалось прочитать файл")
+                else state.importOpml(text)
+            }
+        }
+    }
+    val saveOpml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/x-opml")) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val xml = state.exportOpml()
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(xml.toByteArray()) }
+                        true
+                    }.getOrDefault(false)
+                }
+                state.say(if (ok) "OPML сохранён" else "Не удалось сохранить файл")
+            }
+        }
+    }
+
+    LaunchedEffect(message) {
+        val m = message
+        if (m != null) {
+            snackbar.showSnackbar(m)
+            state.clearMessage()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Подписки") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showAddFolder = true }) {
+                        Icon(Icons.Default.Add, contentDescription = "Новая папка")
+                    }
+                    IconButton(onClick = { state.refreshAll() }, enabled = !refresh.running) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Обновить все")
+                    }
+                    var menu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Импорт OPML") },
+                            onClick = {
+                                menu = false
+                                openOpml.launch(arrayOf("*/*"))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Экспорт OPML") },
+                            enabled = feeds.isNotEmpty(),
+                            onClick = {
+                                menu = false
+                                saveOpml.launch("minisnews.opml")
+                            },
+                        )
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showAddFeed = true },
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("Канал") },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (refresh.running) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = "Обновление: ${refresh.done} из ${refresh.total}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (feeds.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Каналов пока нет. Нажмите «Канал» — можно вставить адрес сайта или ссылку на ленту.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            } else {
+                val sortedFolders = folders.sortedBy { it.position }
+                val noFolder = feeds.filter { it.folderId == null || sortedFolders.none { f -> f.id == it.folderId } }
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    if (noFolder.isNotEmpty()) {
+                        item(key = "hdr-none") {
+                            Text(
+                                text = "Без папки",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
+                            )
+                        }
+                        items(count = noFolder.size, key = { "f-${noFolder[it].id}" }) { i ->
+                            val feed = noFolder[i]
+                            FeedRow(
+                                feed = feed,
+                                unread = unread[feed.id] ?: 0,
+                                onRename = { renameFeed = feed },
+                                onMove = { moveFeed = feed },
+                                onDelete = { deleteFeed = feed },
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                    for (folder in sortedFolders) {
+                        val inFolder = feeds.filter { it.folderId == folder.id }
+                        item(key = "hdr-${folder.id}") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 4.dp, top = 14.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${folder.name} (${inFolder.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(onClick = { renameFolder = folder }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Переименовать папку")
+                                }
+                                IconButton(onClick = { deleteFolder = folder }) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Удалить папку")
+                                }
+                            }
+                        }
+                        items(count = inFolder.size, key = { "f-${inFolder[it].id}" }) { i ->
+                            val feed = inFolder[i]
+                            FeedRow(
+                                feed = feed,
+                                unread = unread[feed.id] ?: 0,
+                                onRename = { renameFeed = feed },
+                                onMove = { moveFeed = feed },
+                                onDelete = { deleteFeed = feed },
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                    item(key = "tail") { Spacer(Modifier.width(1.dp).padding(24.dp)) }
+                }
+            }
+        }
+    }
+
+    if (showAddFeed) {
+        TextInputDialog(
+            title = "Новый канал",
+            label = "Адрес ленты или сайта",
+            initial = "",
+            confirm = "Добавить",
+            enabled = !adding,
+            onDismiss = { showAddFeed = false },
+            onConfirm = { url ->
+                showAddFeed = false
+                state.addFeed(url)
+            },
+        )
+    }
+    if (showAddFolder) {
+        TextInputDialog(
+            title = "Новая папка",
+            label = "Название папки",
+            initial = "",
+            confirm = "Создать",
+            onDismiss = { showAddFolder = false },
+            onConfirm = { name ->
+                showAddFolder = false
+                state.addFolder(name)
+            },
+        )
+    }
+    renameFeed?.let { feed ->
+        TextInputDialog(
+            title = "Переименовать канал",
+            label = "Название",
+            initial = feed.title ?: "",
+            confirm = "Сохранить",
+            onDismiss = { renameFeed = null },
+            onConfirm = { name ->
+                renameFeed = null
+                state.renameFeed(feed, name)
+            },
+        )
+    }
+    renameFolder?.let { folder ->
+        TextInputDialog(
+            title = "Переименовать папку",
+            label = "Название",
+            initial = folder.name,
+            confirm = "Сохранить",
+            onDismiss = { renameFolder = null },
+            onConfirm = { name ->
+                renameFolder = null
+                state.renameFolder(folder, name)
+            },
+        )
+    }
+    moveFeed?.let { feed ->
+        AlertDialog(
+            onDismissRequest = { moveFeed = null },
+            title = { Text("Перенести в папку") },
+            text = {
+                Column {
+                    FolderChoice(label = "Без папки", selected = feed.folderId == null) {
+                        moveFeed = null
+                        state.moveFeed(feed, null)
+                    }
+                    for (folder in folders) {
+                        FolderChoice(label = folder.name, selected = feed.folderId == folder.id) {
+                            moveFeed = null
+                            state.moveFeed(feed, folder.id)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { moveFeed = null }) { Text("Закрыть") }
+            },
+        )
+    }
+    deleteFeed?.let { feed ->
+        AlertDialog(
+            onDismissRequest = { deleteFeed = null },
+            title = { Text("Удалить канал?") },
+            text = { Text("«${feed.title ?: feed.url}» и все его статьи будут удалены.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteFeed = null
+                    state.deleteFeed(feed)
+                }) { Text("Удалить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteFeed = null }) { Text("Отмена") }
+            },
+        )
+    }
+    deleteFolder?.let { folder ->
+        AlertDialog(
+            onDismissRequest = { deleteFolder = null },
+            title = { Text("Удалить папку «${folder.name}»?") },
+            text = { Text("Каналы останутся, но будут без папки.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteFolder = null
+                    state.deleteFolder(folder)
+                }) { Text("Удалить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteFolder = null }) { Text("Отмена") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun FolderChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = if (selected) "• $label" else "   $label",
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+    )
+}
+
+@Composable
+private fun FeedRow(
+    feed: FeedEntity,
+    unread: Int,
+    onRename: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = (feed.title?.takeIf { it.isNotBlank() } ?: feed.url) +
+                    if (unread > 0) "  ·  $unread" else "",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = feed.url,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!feed.error.isNullOrBlank()) {
+                Text(
+                    text = "Ошибка: ${feed.error}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        IconButton(onClick = { menu = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "Действия")
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Переименовать") },
+                onClick = {
+                    menu = false
+                    onRename()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Перенести в папку") },
+                onClick = {
+                    menu = false
+                    onMove()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Удалить") },
+                onClick = {
+                    menu = false
+                    onDelete()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TextInputDialog(
+    title: String,
+    label: String,
+    initial: String,
+    confirm: String,
+    enabled: Boolean = true,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var value by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = { Text(label) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(value) }, enabled = value.isNotBlank() && enabled) { Text(confirm) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        },
+    )
+}
