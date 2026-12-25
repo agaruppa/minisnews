@@ -1,5 +1,9 @@
 package io.github.agaruppa.minisnews.ui
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,13 +23,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
+import io.github.agaruppa.minisnews.data.MarkdownExport
 import io.github.agaruppa.minisnews.data.StorageFormat
 import io.github.agaruppa.minisnews.data.StorageStats
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Раздел «Очистка статей» / обслуживание (5.5, этап 6b): автоудаление старых статей,
@@ -42,10 +50,33 @@ internal fun MaintenanceSection(
     var showCleanup by remember { mutableStateOf(false) }
     var cleanupDays by remember { mutableStateOf(settings.autoDeleteDays.toString()) }
     var reload by remember { mutableStateOf(0) }
+    // Папка SAF для экспорта в Markdown (3.1, этап 6c): служебный ключ устройства.
+    var mdFolder by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                // Доступ к папке сохраняем на будущее: экспорт пойдёт и после перезапуска.
+                // Вызов системы — на IO, не на главном потоке.
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                        )
+                    }
+                }
+                app.settings.setMarkdownExportFolder(uri.toString())
+                mdFolder = uri.toString()
+                snackbar.showSnackbar("Папка для Markdown выбрана")
+            }
+        }
+    }
 
     // Размер хранилища пересчитывается при входе в раздел и после каждой операции.
     LaunchedEffect(reload) {
         stats = runCatching { app.maintenance.storageStats() }.getOrDefault(StorageStats())
+        mdFolder = runCatching { app.settings.markdownExportFolder() }.getOrDefault("")
     }
 
     SwitchRow(
@@ -109,6 +140,56 @@ internal fun MaintenanceSection(
                 reload++
             }
         }) { Text("Очистить кэш картинок") }
+    }
+
+    // --- экспорт статей в Markdown (3.1, этап 6c) ---
+    Text(
+        text = "Экспорт в Markdown",
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp),
+    )
+    Text(
+        text = if (mdFolder.isBlank()) "Папка не выбрана"
+        else "Папка: " + MarkdownExport.folderLabel(mdFolder),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(onClick = { pickFolder.launch(null) }) { Text("Выбрать папку…") }
+        if (mdFolder.isNotBlank()) {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    app.settings.setMarkdownExportFolder(null)
+                    mdFolder = ""
+                    snackbar.showSnackbar("Папка для Markdown сброшена")
+                }
+            }) { Text("Сбросить") }
+        }
+    }
+    OutlinedButton(
+        onClick = {
+            val tree = mdFolder
+            if (tree.isBlank()) {
+                scope.launch { snackbar.showSnackbar("Сначала выберите папку для Markdown") }
+            } else {
+                scope.launch {
+                    val report = runCatching {
+                        app.markdownExporter.exportStarred(Uri.parse(tree))
+                    }.getOrNull()
+                    snackbar.showSnackbar(
+                        if (report == null) "Экспорт не удался: папка недоступна"
+                        else "Сохранено ${report.saved}, пропущено ${report.skipped}"
+                    )
+                    reload++
+                }
+            }
+        },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Text("Экспортировать звёздные статьи")
     }
 
     if (showCleanup) {

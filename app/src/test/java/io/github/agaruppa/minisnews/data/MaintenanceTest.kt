@@ -165,6 +165,33 @@ class MaintenanceTest {
     }
 
     @Test
+    fun deleteOldRemovesBodiesAndFtsBeforeArticles() = runBlocking {
+        val feedId = seed()
+        val cards = repo.journal(false, false, feedId, null, 50, ignoreQuota = true).first()
+        repo.setRead(cards.first { it.title == "Старая статья про луноход" }.id, true)
+
+        // Приёмка 6b: раньше мутация «убрать явные deleteBodies/deleteFts» проходила —
+        // хвосты подчищал orphan-sweep в конце. Триггер запрещает удалять статью, пока
+        // у неё есть тело или запись FTS: явное удаление обязано идти ДО статьи.
+        val raw = db.openHelper.writableDatabase
+        raw.execSQL(
+            "CREATE TRIGGER trg_no_orphans_before_article_delete BEFORE DELETE ON articles " +
+                "WHEN EXISTS (SELECT 1 FROM article_bodies WHERE article_id = OLD.id) " +
+                "OR EXISTS (SELECT 1 FROM articles_fts WHERE rowid = OLD.id) " +
+                "BEGIN SELECT RAISE(ABORT, 'body or fts not deleted before article'); END"
+        )
+        val deleted = try {
+            maintenance.deleteOldArticles(now = now, days = 10, includeUnread = false)
+        } finally {
+            raw.execSQL("DROP TRIGGER IF EXISTS trg_no_orphans_before_article_delete")
+        }
+        assertEquals("удалена одна прочитанная старая статья", 1, deleted)
+        assertEquals("тела и FTS вычищены явно, хвостов нет", 0, db.articleDao().orphanBodyIds().size)
+        assertEquals(0, db.articleDao().orphanFtsIds().size)
+        assertEquals(3, repo.search("луноход").size)
+    }
+
+    @Test
     fun deleteOldOnEmptyDatabaseIsZero() = runBlocking {
         assertEquals(0, maintenance.deleteOldArticles(now = now, days = 10, includeUnread = true))
         assertEquals(0, maintenance.deleteOldArticles(now = now, days = 0, includeUnread = true))

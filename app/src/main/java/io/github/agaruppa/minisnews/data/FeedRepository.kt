@@ -1,6 +1,7 @@
 package io.github.agaruppa.minisnews.data
 
 import androidx.room.withTransaction
+import androidx.sqlite.db.SimpleSQLiteQuery
 import io.github.agaruppa.minisnews.data.db.AppDatabase
 import io.github.agaruppa.minisnews.data.db.ArticleBodyEntity
 import io.github.agaruppa.minisnews.data.db.ArticleCard
@@ -12,7 +13,6 @@ import io.github.agaruppa.minisnews.data.db.FeedUnread
 import io.github.agaruppa.minisnews.data.db.FolderEntity
 import io.github.agaruppa.minisnews.parse.ArticleBlocks
 import io.github.agaruppa.minisnews.parse.ExtractedArticle
-import io.github.agaruppa.minisnews.parse.FtsQuery
 import io.github.agaruppa.minisnews.parse.Opml
 import io.github.agaruppa.minisnews.parse.ParsedFeed
 import io.github.agaruppa.minisnews.parse.ParsedItem
@@ -156,11 +156,21 @@ class FeedRepository(private val db: AppDatabase) {
     /** Сколько статей каждого канала приходится на день [day] (счётчик квоты в подписках). */
     fun dayCounts(day: Int): Flow<List<FeedDayCount>> = articleDao.observeDayCounts(day)
 
-    suspend fun search(query: String, limit: Int = 100): List<ArticleCard> {
-        val match = FtsQuery.build(query) ?: return emptyList()
-        val ids = articleDao.searchRowIds(match, limit)
-        if (ids.isEmpty()) return emptyList()
-        return articleDao.cardsByIds(ids)
+    /** Поиск по словам без фильтров (прежний вызов; экран поиска ходит через [search]). */
+    suspend fun search(query: String, limit: Int = 100): List<ArticleCard> =
+        search(SearchQuery(text = query), limit)
+
+    /**
+     * Поиск с фильтрами (3.1, этап 6c): FTS + канал / папка / звёзды / период.
+     * SQL собирает чистая [SearchSql]; пустой запрос без фильтров — пустая выдача.
+     */
+    suspend fun search(
+        query: SearchQuery,
+        limit: Int = 100,
+        now: Long = System.currentTimeMillis(),
+    ): List<ArticleCard> {
+        val statement = SearchSql.build(query, now, limit) ?: return emptyList()
+        return articleDao.rawCards(SimpleSQLiteQuery(statement.sql, statement.args.toTypedArray()))
     }
 
     suspend fun setRead(articleId: Long, read: Boolean, at: Long = System.currentTimeMillis()) =

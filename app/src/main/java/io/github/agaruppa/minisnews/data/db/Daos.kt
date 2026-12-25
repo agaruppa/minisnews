@@ -5,7 +5,9 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Update
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -290,6 +292,14 @@ interface ArticleDao {
     )
     suspend fun cardsByIds(ids: List<Long>): List<ArticleCard>
 
+    /**
+     * Поиск с фильтрами (3.1, этап 6c): SQL собирает чистая функция
+     * [io.github.agaruppa.minisnews.data.SearchSql] — она же проверяется JVM-тестом.
+     * Проекция колонок — та же, что у [cardsByIds].
+     */
+    @RawQuery
+    suspend fun rawCards(query: SupportSQLiteQuery): List<ArticleCard>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFts(row: ArticleFtsEntity)
 
@@ -355,6 +365,35 @@ interface ArticleDao {
 
     @Query("UPDATE articles SET translated_title = NULL, translated_lang = NULL")
     suspend fun clearTranslatedTitles()
+}
+
+/** Сохранённые поиски (3.1, этап 6c; таблица версии 2). */
+@Dao
+interface SavedSearchDao {
+    @Query("SELECT * FROM saved_searches ORDER BY position ASC, id ASC")
+    suspend fun getAll(): List<SavedSearchEntity>
+
+    @Query("SELECT * FROM saved_searches ORDER BY position ASC, id ASC")
+    fun observeAll(): Flow<List<SavedSearchEntity>>
+
+    @Query("SELECT * FROM saved_searches WHERE id = :id")
+    suspend fun getById(id: Long): SavedSearchEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(search: SavedSearchEntity): Long
+
+    @Update
+    suspend fun update(search: SavedSearchEntity)
+
+    @Query("DELETE FROM saved_searches WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("SELECT COUNT(*) FROM saved_searches")
+    suspend fun count(): Int
+
+    /** Следующая позиция в списке: в конец, без дыр. */
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM saved_searches")
+    suspend fun nextPosition(): Int
 }
 
 /** Служебные запросы схемы (используются в тестах и обслуживании). */

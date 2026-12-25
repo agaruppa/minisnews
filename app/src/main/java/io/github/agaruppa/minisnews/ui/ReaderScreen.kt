@@ -66,9 +66,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.data.MarkdownArticle
+import io.github.agaruppa.minisnews.data.MarkdownExport
 import io.github.agaruppa.minisnews.parse.ArticleBlock
 import io.github.agaruppa.minisnews.parse.TextRun
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Читалка (3.2): заголовок, канал, дата, текст статьи блоками (без WebView), картинки по месту.
@@ -166,6 +170,42 @@ fun ReaderScreen(
         }
     }
 
+    /**
+     * «Поделиться в Markdown» (3.1, этап 6c): статья с YAML-front matter уходит в
+     * системное меню «Поделиться» как `text/markdown`. Так работает без правок папок SAF
+     * и без разрешений: получатель — любой редактор заметок или файловый менеджер.
+     */
+    fun shareMarkdown() {
+        val article = MarkdownArticle(
+            title = ui.title,
+            feed = ui.feedTitle,
+            author = ui.author,
+            publishedAt = ui.publishedAt,
+            url = ui.url,
+            starred = ui.isStarred,
+            blocks = if (ui.showTranslation && ui.translatedBlocks.isNotEmpty()) ui.translatedBlocks
+            else ui.blocks,
+            plain = ui.plainFallback,
+        )
+        val subject = ui.title ?: "Статья"
+        // Сборка Markdown — на Dispatchers.Default (длинная статья не должна трогать
+        // главный поток), запуск меню «Поделиться» — обратно на Main.
+        scope.launch {
+            val markdown = withContext(Dispatchers.Default) { MarkdownExport.article(article) }
+            runCatching {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/markdown"
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                    putExtra(Intent.EXTRA_TITLE, subject)
+                    putExtra(Intent.EXTRA_TEXT, markdown)
+                }
+                context.startActivity(
+                    Intent.createChooser(send, "Поделиться в Markdown").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -203,6 +243,13 @@ fun ReaderScreen(
                                 onClick = {
                                     menu = false
                                     ui.url?.let { openUrl(it) }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Поделиться в Markdown") },
+                                onClick = {
+                                    menu = false
+                                    shareMarkdown()
                                 },
                             )
                             DropdownMenuItem(

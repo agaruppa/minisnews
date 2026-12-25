@@ -7,6 +7,8 @@ import io.github.agaruppa.minisnews.data.DataTranslationTarget
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.FullTextService
 import io.github.agaruppa.minisnews.data.MaintenanceRepository
+import io.github.agaruppa.minisnews.data.MarkdownExporter
+import io.github.agaruppa.minisnews.data.SavedSearchRepository
 import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.data.db.AppDatabase
 import io.github.agaruppa.minisnews.net.FeedDiscovery
@@ -58,6 +60,12 @@ class App : Application() {
         private set
     lateinit var maintenance: MaintenanceRepository
         private set
+    /** Сохранённые поиски (3.1, этап 6c). */
+    lateinit var savedSearches: SavedSearchRepository
+        private set
+    /** Экспорт статей в Markdown в папку SAF (3.1, этап 6c). */
+    lateinit var markdownExporter: MarkdownExporter
+        private set
 
     /**
      * Версия приложения для экрана «О приложении» (5.8, этап 6b): `BuildConfig` доступен
@@ -81,6 +89,8 @@ class App : Application() {
         pageFetcher = PageFetcher(http)
         fullTextService = FullTextService(feedRepository, pageFetcher)
         maintenance = MaintenanceRepository(this, database, feedRepository)
+        savedSearches = SavedSearchRepository(database)
+        markdownExporter = MarkdownExporter(this, feedRepository)
         refreshManager = RefreshManager(
             repository = feedRepository,
             fetcher = fetcher,

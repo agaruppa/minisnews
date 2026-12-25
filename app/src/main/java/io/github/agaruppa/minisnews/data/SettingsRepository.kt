@@ -361,8 +361,22 @@ class SettingsRepository(private val context: Context) {
         return typed.size
     }
 
-    /** Экспорт настроек в JSON-строку (формат — [BackupCodec]). */
-    suspend fun exportBackup(exportedAt: String): String = BackupCodec.encode(backupValues(), exportedAt)
+    // --- экспорт в Markdown (3.1, этап 6c) ---
+
+    /**
+     * Папка SAF для экспорта статей в Markdown: строка URI дерева, пусто — не выбрана.
+     * Служебный ключ устройства (не в бэкапе), поэтому читается отдельно, а не из [AppSettings].
+     */
+    suspend fun markdownExportFolder(): String =
+        store.read().string(Setting.MARKDOWN_EXPORT_FOLDER).trim()
+
+    suspend fun setMarkdownExportFolder(treeUri: String?) {
+        store.edit { p ->
+            val v = treeUri?.trim().orEmpty()
+            if (v.isEmpty()) p.remove(SettingKeys.string(Setting.MARKDOWN_EXPORT_FOLDER))
+            else p.write(Setting.MARKDOWN_EXPORT_FOLDER, v)
+        }
+    }
 
     // --- кэш темы лончера ---
 

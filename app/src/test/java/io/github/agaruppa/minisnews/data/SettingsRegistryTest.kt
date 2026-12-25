@@ -226,10 +226,40 @@ class SettingsRegistryTest {
         }
     }
 
+    /** 6c: папка экспорта в Markdown — ключ устройства, в бэкап не идёт, читается отдельно. */
+    @Test
+    fun markdownExportFolderIsDeviceServiceKey() = runBlocking {
+        val key = Setting.MARKDOWN_EXPORT_FOLDER
+        assertEquals("markdown_export_folder", key.id)
+        assertEquals(SettingType.STRING, key.type)
+        assertEquals("", key.default)
+        assertTrue("служебный", key.service)
+        assertFalse("не в бэкапе", key.backupEligible)
+        assertFalse(key.inBackup)
+        assertFalse("не настройка пользователя", key.isUserSetting)
+        assertFalse("не в списке ключей бэкапа", BackupPlan.includes(key))
+
+        val original = repo.markdownExportFolder()
+        try {
+            repo.setMarkdownExportFolder("content://com.android.externalstorage.documents/tree/primary%3ANews")
+            assertEquals(
+                "content://com.android.externalstorage.documents/tree/primary%3ANews",
+                repo.markdownExportFolder(),
+            )
+            repo.setMarkdownExportFolder(null)
+            assertEquals("сброс папки даёт пустую строку", "", repo.markdownExportFolder())
+        } finally {
+            repo.setMarkdownExportFolder(original)
+        }
+    }
+
     @Test
     fun backupExcludesSecretsAndServiceKeys() {
         val backup = Setting.entries.filter { it.inBackup }.map { it.id }
         assertTrue("ключ ИИ не должен попадать в бэкап", "ai_api_key" !in backup)
+        assertTrue("адрес ИИ не в бэкапе (5.8)", "ai_base_url" !in backup)
+        assertTrue("модель ИИ не в бэкапе (5.8)", "ai_model" !in backup)
+        assertTrue("папка экспорта Markdown не в бэкапе", "markdown_export_folder" !in backup)
         assertTrue("счётчики расхода не в бэкапе", "translation_usage_chars" !in backup)
         assertTrue("кэш темы лончера не в бэкапе", "launcher_theme" !in backup)
         assertTrue("настройки пользователя в бэкапе", "list_layout" in backup && "reader_font_size" in backup)

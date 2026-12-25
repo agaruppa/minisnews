@@ -132,8 +132,14 @@ enum class Setting(
 
     // --- 5.6: ИИ и перевод ---
     AI_PROVIDER("ai_provider", SettingType.STRING, "openai", SettingSection.AI),
-    AI_BASE_URL("ai_base_url", SettingType.STRING, "", SettingSection.AI),
-    AI_MODEL("ai_model", SettingType.STRING, "", SettingSection.AI),
+
+    /**
+     * Адрес и модель ИИ — привязка к ключу (5.8: «Ключ ИИ и адрес/модель в JSON-бэкап не
+     * включаются»). Ключ в бэкап не идёт, поэтому адрес и модель тоже: иначе чужой
+     * бэкап увёл бы запросы с ключом владельца на чужой сервер.
+     */
+    AI_BASE_URL("ai_base_url", SettingType.STRING, "", SettingSection.AI, backupEligible = false),
+    AI_MODEL("ai_model", SettingType.STRING, "", SettingSection.AI, backupEligible = false),
     AI_API_KEY(
         "ai_api_key", SettingType.STRING, "", SettingSection.AI,
         backupEligible = false, secret = true,
@@ -160,6 +166,16 @@ enum class Setting(
 
     /** Выполнять автоудаление в конце обновления лент (этап 6b). */
     AUTO_DELETE_ON_REFRESH("auto_delete_on_refresh", SettingType.BOOL, true, SettingSection.MAINTENANCE),
+
+    /**
+     * Папка SAF для экспорта статей в Markdown (3.1, этап 6c): строка URI дерева
+     * (`content://…/tree/…`), пусто — папка не выбрана. Привязана к устройству
+     * (выданный доступ SAF на другом устройстве недействителен), поэтому не в бэкап.
+     */
+    MARKDOWN_EXPORT_FOLDER(
+        "markdown_export_folder", SettingType.STRING, "", SettingSection.MAINTENANCE,
+        backupEligible = false, service = true,
+    ),
 
     // --- служебные ключи (не настройки пользователя, не в бэкап) ---
     USAGE_DAY(

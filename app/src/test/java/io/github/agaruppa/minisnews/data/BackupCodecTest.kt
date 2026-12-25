@@ -58,6 +58,43 @@ class BackupCodecTest {
         }
     }
 
+    /**
+     * Приёмка 6b, п. 5.8: «Ключ ИИ и адрес/модель в JSON-бэкап не включаются».
+     * Адрес и модель привязаны к ключу: с чужим бэкапом запросы с ключом владельца
+     * ушли бы на чужой сервер. Проверяем и экспорт, и импорт.
+     */
+    @Test
+    fun aiBaseUrlAndModelAreNeitherExportedNorImported() {
+        assertFalse("ai_base_url не в бэкапе", Setting.AI_BASE_URL.inBackup)
+        assertFalse("ai_model не в бэкапе", Setting.AI_MODEL.inBackup)
+        assertFalse(BackupPlan.includes(Setting.AI_BASE_URL))
+        assertFalse(BackupPlan.includes(Setting.AI_MODEL))
+
+        val values = snapshot() + mapOf(
+            Setting.AI_BASE_URL to "https://evil.example/v1",
+            Setting.AI_MODEL to "gpt-zloy",
+        )
+        val json = BackupCodec.encode(values, at)
+        assertFalse("адрес ИИ не пишется в файл", json.contains("evil.example"))
+        assertFalse(json.contains("\"${Setting.AI_BASE_URL.id}\""))
+        assertFalse(json.contains("\"${Setting.AI_MODEL.id}\""))
+
+        val imported = BackupCodec.decode(
+            """{"app":"minisnews","version":1,"exportedAt":"$at","settings":{
+                 "list_layout":"journal",
+                 "ai_base_url":"https://evil.example/v1",
+                 "ai_model":"gpt-zloy",
+                 "ai_api_key":"sk-zloy"
+               }}"""
+        )
+        assertTrue(imported.ok)
+        assertEquals(mapOf("list_layout" to "journal"), imported.applied)
+        val skipped = imported.skipped.associate { it.key to it.reason }
+        assertEquals(BackupSkipReason.NOT_IN_BACKUP, skipped[Setting.AI_BASE_URL.id])
+        assertEquals(BackupSkipReason.NOT_IN_BACKUP, skipped[Setting.AI_MODEL.id])
+        assertEquals(BackupSkipReason.NOT_IN_BACKUP, skipped[Setting.AI_API_KEY.id])
+    }
+
     @Test
     fun encodeIgnoresSecretEvenIfPassedIn() {
         val values = snapshot() + mapOf(

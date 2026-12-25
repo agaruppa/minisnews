@@ -141,6 +141,26 @@ data class ArticleFtsEntity(
     @ColumnInfo(name = "content_text") val contentText: String = "",
 )
 
+/**
+ * Сохранённый поиск (3.1, этап 6c): имя + запрос + фильтры. Таблица появилась в версии 2
+ * (`MIGRATION_1_2`). Внешних ключей нет намеренно: удаление канала или папки не должно
+ * молча стирать сохранённый поиск — он просто перестанет находить статьи по этому фильтру.
+ */
+@Entity(tableName = "saved_searches")
+data class SavedSearchEntity(
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "name") val name: String,
+    /** Текст запроса (как введён пользователем; пусто — фильтр без слов). */
+    @ColumnInfo(name = "query") val query: String = "",
+    @ColumnInfo(name = "feed_id") val feedId: Long? = null,
+    @ColumnInfo(name = "folder_id") val folderId: Long? = null,
+    @ColumnInfo(name = "starred_only") val starredOnly: Boolean = false,
+    /** Период в днях: 0 — любой, 1 — сегодня, 7 / 30 / 365. */
+    @ColumnInfo(name = "period_days") val periodDays: Int = 0,
+    @ColumnInfo(name = "position") val position: Int = 0,
+)
+
 /** Лёгкая проекция статьи для списков (без article_bodies) — журнал и поиск. */
 data class ArticleCard(
     val id: Long,
