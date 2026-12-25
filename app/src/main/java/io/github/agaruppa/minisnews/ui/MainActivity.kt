@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.ui.theme.MinisNewsTheme
 
 /**
@@ -20,7 +21,9 @@ class MainActivity : ComponentActivity() {
         val app = application as App
         setContent {
             val palette by app.themeRepository.palette.collectAsStateWithLifecycle()
-            MinisNewsTheme(palette) {
+            // Размер текста интерфейса (5.4) — из настроек, применяется ко всему UI.
+            val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+            MinisNewsTheme(palette, settings.uiTextScale) {
                 AppNav(app)
             }
         }

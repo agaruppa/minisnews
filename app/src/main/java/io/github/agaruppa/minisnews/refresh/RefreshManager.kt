@@ -52,6 +52,12 @@ class RefreshManager(
     private val fetcher: FeedFetcher,
     private val parser: FeedParser,
     private val parallelism: Int = 8,
+    /**
+     * «Не больше статей из одного канала за обновление» (5.2): сколько записей ленты
+     * брать за один проход; 0 — без ограничения. Провайдер, а не значение: настройка
+     * читается на момент обновления.
+     */
+    private val feedLimit: suspend () -> Int = { 0 },
 ) {
     private val _state = MutableStateFlow(RefreshState())
     val state: StateFlow<RefreshState> = _state.asStateFlow()
@@ -161,6 +167,7 @@ class RefreshManager(
                         parsed = parsed,
                         etag = result.etag,
                         lastModified = result.lastModified,
+                        maxItems = feedLimit(),
                     )
                     FeedOutcome(added = added)
                 } catch (e: CancellationException) {

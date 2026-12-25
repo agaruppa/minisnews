@@ -70,7 +70,12 @@ class App : Application() {
         discovery = FeedDiscovery(http)
         pageFetcher = PageFetcher(http)
         fullTextService = FullTextService(feedRepository, pageFetcher)
-        refreshManager = RefreshManager(feedRepository, fetcher, parser)
+        refreshManager = RefreshManager(
+            repository = feedRepository,
+            fetcher = fetcher,
+            parser = parser,
+            feedLimit = { settings.current().feedRefreshLimit },
+        )
         // ИИ-перевод и очистка (этап 4): свой клиент с длинным таймаутом чтения —
         // перевод большой статьи идёт десятки секунд.
         aiClient = AiClient(http)

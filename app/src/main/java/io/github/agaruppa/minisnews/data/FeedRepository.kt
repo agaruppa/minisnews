@@ -68,6 +68,35 @@ class FeedRepository(private val db: AppDatabase) {
         feedDao.deleteById(feedId)
     }
 
+    /**
+     * «Удалить все подписки» (5.1): каналы, папки, статьи с телами и FTS — одной транзакцией.
+     * @return сколько каналов удалено.
+     */
+    suspend fun deleteAllFeeds(): Int {
+        var removed = 0
+        db.withTransaction {
+            val feeds = feedDao.getAll()
+            removed = feeds.size
+            val ids = feeds.map { it.id }
+            if (ids.isNotEmpty()) {
+                val articleIds = ids.flatMap { feedId -> articleDao.allForFeed(feedId).map { it.id } }
+                if (articleIds.isNotEmpty()) {
+                    articleDao.deleteBodies(articleIds)
+                    articleDao.deleteFts(articleIds)
+                }
+                for (feedId in ids) articleDao.deleteForFeed(feedId)
+            }
+            feedDao.deleteAll()
+            folderDao.deleteAll()
+            // Страховка: осиротевшие хвосты FTS и тел.
+            val orphanFts = articleDao.orphanFtsIds()
+            if (orphanFts.isNotEmpty()) articleDao.deleteFts(orphanFts)
+            val orphanBodies = articleDao.orphanBodyIds()
+            if (orphanBodies.isNotEmpty()) articleDao.deleteBodies(orphanBodies)
+        }
+        return removed
+    }
+
     suspend fun markError(feedId: Long, message: String, at: Long = System.currentTimeMillis()) =
         feedDao.markError(feedId, message.take(500), at)
 
@@ -119,8 +148,10 @@ class FeedRepository(private val db: AppDatabase) {
         folderId: Long?,
         limit: Int,
         ignoreQuota: Boolean = false,
+        /** Сортировка списка (5.2): newest — новые сверху, oldest — старые сверху, feed — по каналу. */
+        sort: String = SORT_NEWEST,
     ): Flow<List<ArticleCard>> =
-        articleDao.observeJournal(unreadOnly, starredOnly, feedId, folderId, limit, ignoreQuota)
+        articleDao.observeJournal(unreadOnly, starredOnly, feedId, folderId, limit, ignoreQuota, sort)
 
     /** Сколько статей каждого канала приходится на день [day] (счётчик квоты в подписках). */
     fun dayCounts(day: Int): Flow<List<FeedDayCount>> = articleDao.observeDayCounts(day)
@@ -263,10 +294,13 @@ class FeedRepository(private val db: AppDatabase) {
         lastModified: String?,
         now: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
+        /** «Не больше статей из одного канала за обновление» (5.2); 0 — без ограничения. */
+        maxItems: Int = 0,
     ): Int {
         var added = 0
+        val items = if (maxItems > 0) parsed.items.take(maxItems) else parsed.items
         db.withTransaction {
-            val pairs = parsed.items.mapNotNull { item ->
+            val pairs = items.mapNotNull { item ->
                 toArticle(feedId, item, now, zone)?.let { article -> article to item }
             }
             val articles = pairs.map { it.first }
@@ -334,6 +368,11 @@ class FeedRepository(private val db: AppDatabase) {
     }
 
     companion object {
+        /** Сортировки журнала (5.2). */
+        const val SORT_NEWEST = "newest"
+        const val SORT_OLDEST = "oldest"
+        const val SORT_FEED = "feed"
+
         /** Короткий хеш текста статьи: по нему видно, что тело уже обновлялось (content_hash). */
         fun sha256(text: String): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))

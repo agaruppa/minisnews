@@ -30,6 +30,10 @@ interface FolderDao {
 
     @Query("SELECT COUNT(*) FROM folders")
     suspend fun count(): Int
+
+    /** «Удалить все подписки» (5.1): папки сносятся вместе с каналами. */
+    @Query("DELETE FROM folders")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -57,6 +61,10 @@ interface FeedDao {
 
     @Query("DELETE FROM feeds WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    /** «Удалить все подписки» (5.1). */
+    @Query("DELETE FROM feeds")
+    suspend fun deleteAll()
 
     /**
      * Итог успешной загрузки: мета канала, метки 304 и снятие ошибки.
@@ -177,7 +185,11 @@ interface ArticleDao {
                     )
               ) < f.daily_quota
           )
-        ORDER BY a.published_at DESC, a.id DESC
+        ORDER BY
+          CASE WHEN :sort = 'oldest' THEN a.published_at END ASC,
+          CASE WHEN :sort = 'feed' THEN f.title END ASC,
+          CASE WHEN :sort = 'feed' THEN a.published_at END DESC,
+          a.published_at DESC, a.id DESC
         LIMIT :limit
         """
     )
@@ -188,6 +200,7 @@ interface ArticleDao {
         folderId: Long?,
         limit: Int,
         ignoreQuota: Boolean,
+        sort: String,
     ): Flow<List<ArticleCard>>
 
     /** Сколько статей канала приходится на день (для счётчика квоты в подписках). */

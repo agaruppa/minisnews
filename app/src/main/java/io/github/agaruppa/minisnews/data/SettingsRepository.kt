@@ -3,12 +3,15 @@ package io.github.agaruppa.minisnews.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.agaruppa.minisnews.data.settings.Setting
+import io.github.agaruppa.minisnews.data.settings.SettingKeys
+import io.github.agaruppa.minisnews.data.settings.SettingsStore
+import io.github.agaruppa.minisnews.data.settings.bool
+import io.github.agaruppa.minisnews.data.settings.int
+import io.github.agaruppa.minisnews.data.settings.long
+import io.github.agaruppa.minisnews.data.settings.string
+import io.github.agaruppa.minisnews.data.settings.write
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -25,6 +28,43 @@ data class AppSettings(
     val cleanupDays: Int = 30,
     /** Читалка: автоматически тянуть полный текст статьи с сайта при открытии (по умолчанию выкл). */
     val autoloadFullText: Boolean = false,
+
+    // --- список статей (5.2) ---
+    /** journal — журнал, cards — карточки, compact — компактный. */
+    val listLayout: String = "journal",
+    /** newest — новые сверху, oldest — старые сверху, feed — по каналу. */
+    val listSort: String = "newest",
+    val shortenTitles: Boolean = false,
+    /** Счётчики непрочитанных: в панели, у папок, у каналов. */
+    val unreadBadgePanel: Boolean = true,
+    val unreadBadgeFolders: Boolean = true,
+    val unreadBadgeFeeds: Boolean = true,
+    /** Показывать по умолчанию только непрочитанные. */
+    val showUnreadOnly: Boolean = false,
+    /** small — мелкие, medium — обычные, large — крупные. */
+    val cardSize: String = "medium",
+    val listImages: Boolean = true,
+    /** «Не больше статей из одного канала за обновление»; 0 — без ограничения. */
+    val feedRefreshLimit: Int = 0,
+
+    // --- читалка (5.3) ---
+    /** normal — обычный, bold — жирный, mono — моноширинный. */
+    val readerFont: String = "normal",
+    /** Размер шрифта, % от базового (80…160). */
+    val readerFontSize: Int = 100,
+    /** Межстрочный интервал, % (100…200). */
+    val readerLineHeight: Int = 100,
+    /** Поля читалки, dp. */
+    val readerMargins: Int = 16,
+    /** app — как в приложении, light, dark, sepia. */
+    val readerTheme: String = "app",
+    val readerImages: Boolean = true,
+    val readerHorizontalScroll: Boolean = false,
+
+    // --- отображение и облик (5.4) ---
+    /** Размер текста интерфейса, % (85…130). */
+    val uiTextScale: Int = 100,
+    val reduceMotion: Boolean = false,
 
     // --- ИИ и перевод (5.6, 4.4) ---
     /** Ключ пресета провайдера ИИ: openai / anthropic / gemini / … / custom. */
@@ -47,7 +87,48 @@ data class AppSettings(
     val cleanArticles: Boolean = true,
     /** Показывать переведённые заголовки в списке статей. */
     val translateTitles: Boolean = true,
-)
+) {
+    companion object {
+        /** Снимок DataStore → настройки. Значения по умолчанию берутся из реестра [Setting]. */
+        fun from(p: Preferences): AppSettings = AppSettings(
+            refreshIntervalMinutes = p.int(Setting.REFRESH_INTERVAL),
+            wifiOnly = p.bool(Setting.WIFI_ONLY),
+            refreshOnOpen = p.bool(Setting.REFRESH_ON_OPEN),
+            themeMode = p.string(Setting.THEME_MODE),
+            cleanupDays = p.int(Setting.CLEANUP_DAYS),
+            autoloadFullText = p.bool(Setting.AUTOLOAD_FULL_TEXT),
+            listLayout = p.string(Setting.LIST_LAYOUT),
+            listSort = p.string(Setting.LIST_SORT),
+            shortenTitles = p.bool(Setting.SHORTEN_TITLES),
+            unreadBadgePanel = p.bool(Setting.UNREAD_BADGE_PANEL),
+            unreadBadgeFolders = p.bool(Setting.UNREAD_BADGE_FOLDERS),
+            unreadBadgeFeeds = p.bool(Setting.UNREAD_BADGE_FEEDS),
+            showUnreadOnly = p.bool(Setting.SHOW_UNREAD_ONLY),
+            cardSize = p.string(Setting.CARD_SIZE),
+            listImages = p.bool(Setting.LIST_IMAGES),
+            feedRefreshLimit = p.int(Setting.FEED_REFRESH_LIMIT),
+            readerFont = p.string(Setting.READER_FONT),
+            readerFontSize = p.int(Setting.READER_FONT_SIZE),
+            readerLineHeight = p.int(Setting.READER_LINE_HEIGHT),
+            readerMargins = p.int(Setting.READER_MARGINS),
+            readerTheme = p.string(Setting.READER_THEME),
+            readerImages = p.bool(Setting.READER_IMAGES),
+            readerHorizontalScroll = p.bool(Setting.READER_HORIZONTAL_SCROLL),
+            uiTextScale = p.int(Setting.UI_TEXT_SCALE),
+            reduceMotion = p.bool(Setting.REDUCE_MOTION),
+            aiProvider = p.string(Setting.AI_PROVIDER),
+            aiBaseUrl = p.string(Setting.AI_BASE_URL),
+            aiModel = p.string(Setting.AI_MODEL),
+            aiApiKey = p.string(Setting.AI_API_KEY),
+            translateLang = p.string(Setting.TRANSLATE_LANG),
+            translateLimitChars = p.int(Setting.TRANSLATE_LIMIT_CHARS),
+            translateWhen = p.string(Setting.TRANSLATE_WHEN),
+            translateScope = p.string(Setting.TRANSLATE_SCOPE),
+            cleanArticles = p.bool(Setting.CLEAN_ARTICLES),
+            translateTitles = p.bool(Setting.TRANSLATE_TITLES),
+        )
+    }
+}
 
 /** Сколько знаков израсходовано за день (5.6) — хранится в DataStore рядом с настройками. */
 data class TranslationUsage(
@@ -58,168 +139,170 @@ data class TranslationUsage(
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "minisnews_settings")
 
+/**
+ * Фасад настроек (П1, П3): чтение и запись идут через реестр [Setting] и [SettingsStore],
+ * своих ключей DataStore здесь больше нет. Типизированные сеттеры — тонкие обёртки над
+ * `put(Setting, value)`, поэтому новый ключ заводится одной строкой в реестре.
+ */
 class SettingsRepository(private val context: Context) {
 
-    private object Keys {
-        val REFRESH_INTERVAL = intPreferencesKey("refresh_interval_minutes")
-        val WIFI_ONLY = booleanPreferencesKey("refresh_wifi_only")
-        val REFRESH_ON_OPEN = booleanPreferencesKey("refresh_on_open")
-        val THEME_MODE = stringPreferencesKey("theme_mode")
-        val CLEANUP_DAYS = intPreferencesKey("cleanup_days")
-        val AUTOLOAD_FULL_TEXT = booleanPreferencesKey("autoload_full_text")
+    private val store = SettingsStore(context.dataStore)
 
-        // ИИ и перевод (этап 4)
-        val AI_PROVIDER = stringPreferencesKey("ai_provider")
-        val AI_BASE_URL = stringPreferencesKey("ai_base_url")
-        val AI_MODEL = stringPreferencesKey("ai_model")
-        val AI_API_KEY = stringPreferencesKey("ai_api_key")
-        val TRANSLATE_LANG = stringPreferencesKey("translate_lang")
-        val TRANSLATE_LIMIT_CHARS = intPreferencesKey("translate_limit_chars")
-        val TRANSLATE_WHEN = stringPreferencesKey("translate_when")
-        val TRANSLATE_SCOPE = stringPreferencesKey("translate_scope")
-        val CLEAN_ARTICLES = booleanPreferencesKey("clean_articles")
-        val TRANSLATE_TITLES = booleanPreferencesKey("translate_titles")
-
-        // Счётчик расхода символов за день и отчёт последнего прохода
-        val USAGE_DAY = intPreferencesKey("translation_usage_day")
-        val USAGE_CHARS = intPreferencesKey("translation_usage_chars")
-        val USAGE_REQUESTS = intPreferencesKey("translation_usage_requests")
-        val LAST_REPORT = stringPreferencesKey("translation_last_report")
-
-        // Кэш темы лончера (контракт темы, п. 5): строка палитры, время записи, маска ночи.
-        val LAUNCHER_THEME = stringPreferencesKey("launcher_theme")
-        val LAUNCHER_THEME_AT = longPreferencesKey("launcher_theme_at")
-        val LAUNCHER_THEME_NIGHT = intPreferencesKey("launcher_theme_night")
-    }
-
-    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
-        AppSettings(
-            refreshIntervalMinutes = p[Keys.REFRESH_INTERVAL] ?: -1,
-            wifiOnly = p[Keys.WIFI_ONLY] ?: false,
-            refreshOnOpen = p[Keys.REFRESH_ON_OPEN] ?: true,
-            themeMode = p[Keys.THEME_MODE] ?: "launcher",
-            cleanupDays = p[Keys.CLEANUP_DAYS] ?: 30,
-            autoloadFullText = p[Keys.AUTOLOAD_FULL_TEXT] ?: false,
-            aiProvider = p[Keys.AI_PROVIDER] ?: "openai",
-            aiBaseUrl = p[Keys.AI_BASE_URL] ?: "",
-            aiModel = p[Keys.AI_MODEL] ?: "",
-            aiApiKey = p[Keys.AI_API_KEY] ?: "",
-            translateLang = p[Keys.TRANSLATE_LANG] ?: "system",
-            translateLimitChars = p[Keys.TRANSLATE_LIMIT_CHARS] ?: 0,
-            translateWhen = p[Keys.TRANSLATE_WHEN] ?: "button",
-            translateScope = p[Keys.TRANSLATE_SCOPE] ?: "foreign",
-            cleanArticles = p[Keys.CLEAN_ARTICLES] ?: true,
-            translateTitles = p[Keys.TRANSLATE_TITLES] ?: true,
-        )
-    }
+    val settings: Flow<AppSettings> = store.data.map { AppSettings.from(it) }
 
     suspend fun current(): AppSettings = settings.first()
 
-    suspend fun setRefreshInterval(minutes: Int) {
-        context.dataStore.edit { it[Keys.REFRESH_INTERVAL] = minutes }
-    }
+    // --- доступ по реестру (тесты паритета, бэкап 5.8) ---
 
-    suspend fun setWifiOnly(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.WIFI_ONLY] = enabled }
-    }
+    /** Записать настройку по реестру (тип значения сверяется с [Setting.type]). */
+    suspend fun put(setting: Setting, value: Any) = store.put(setting, value)
 
-    suspend fun setRefreshOnOpen(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.REFRESH_ON_OPEN] = enabled }
-    }
+    /** Прочитать настройку по реестру; ключа нет — значение по умолчанию из реестра. */
+    suspend fun value(setting: Setting): Any = store.value(setting)
 
-    suspend fun setThemeMode(mode: String) {
-        context.dataStore.edit { it[Keys.THEME_MODE] = mode }
-    }
+    /** Вернуть ключ к значению по умолчанию. */
+    suspend fun reset(setting: Setting) = store.remove(setting)
 
-    suspend fun setCleanupDays(days: Int) {
-        context.dataStore.edit { it[Keys.CLEANUP_DAYS] = days }
-    }
+    // --- 5.1: обновление ---
 
-    suspend fun setAutoloadFullText(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTOLOAD_FULL_TEXT] = enabled }
-    }
+    suspend fun setRefreshInterval(minutes: Int) = put(Setting.REFRESH_INTERVAL, minutes)
+
+    suspend fun setWifiOnly(enabled: Boolean) = put(Setting.WIFI_ONLY, enabled)
+
+    suspend fun setRefreshOnOpen(enabled: Boolean) = put(Setting.REFRESH_ON_OPEN, enabled)
+
+    suspend fun setThemeMode(mode: String) = put(Setting.THEME_MODE, mode)
+
+    suspend fun setCleanupDays(days: Int) = put(Setting.CLEANUP_DAYS, days.coerceAtLeast(0))
+
+    suspend fun setAutoloadFullText(enabled: Boolean) = put(Setting.AUTOLOAD_FULL_TEXT, enabled)
+
+    // --- 5.2: список статей ---
+
+    suspend fun setListLayout(layout: String) = put(Setting.LIST_LAYOUT, layout)
+
+    suspend fun setListSort(sort: String) = put(Setting.LIST_SORT, sort)
+
+    suspend fun setShortenTitles(enabled: Boolean) = put(Setting.SHORTEN_TITLES, enabled)
+
+    suspend fun setUnreadBadgePanel(enabled: Boolean) = put(Setting.UNREAD_BADGE_PANEL, enabled)
+
+    suspend fun setUnreadBadgeFolders(enabled: Boolean) = put(Setting.UNREAD_BADGE_FOLDERS, enabled)
+
+    suspend fun setUnreadBadgeFeeds(enabled: Boolean) = put(Setting.UNREAD_BADGE_FEEDS, enabled)
+
+    suspend fun setShowUnreadOnly(enabled: Boolean) = put(Setting.SHOW_UNREAD_ONLY, enabled)
+
+    suspend fun setCardSize(size: String) = put(Setting.CARD_SIZE, size)
+
+    suspend fun setListImages(enabled: Boolean) = put(Setting.LIST_IMAGES, enabled)
+
+    suspend fun setFeedRefreshLimit(limit: Int) = put(Setting.FEED_REFRESH_LIMIT, limit.coerceAtLeast(0))
+
+    // --- 5.3: читалка ---
+
+    suspend fun setReaderFont(font: String) = put(Setting.READER_FONT, font)
+
+    suspend fun setReaderFontSize(percent: Int) = put(Setting.READER_FONT_SIZE, percent.coerceIn(80, 160))
+
+    suspend fun setReaderLineHeight(percent: Int) = put(Setting.READER_LINE_HEIGHT, percent.coerceIn(100, 200))
+
+    suspend fun setReaderMargins(dp: Int) = put(Setting.READER_MARGINS, dp.coerceIn(0, 48))
+
+    suspend fun setReaderTheme(theme: String) = put(Setting.READER_THEME, theme)
+
+    suspend fun setReaderImages(enabled: Boolean) = put(Setting.READER_IMAGES, enabled)
+
+    suspend fun setReaderHorizontalScroll(enabled: Boolean) = put(Setting.READER_HORIZONTAL_SCROLL, enabled)
+
+    // --- 5.4: отображение и облик ---
+
+    suspend fun setUiTextScale(percent: Int) = put(Setting.UI_TEXT_SCALE, percent.coerceIn(85, 130))
+
+    suspend fun setReduceMotion(enabled: Boolean) = put(Setting.REDUCE_MOTION, enabled)
 
     // --- ИИ и перевод (5.6) ---
 
-    suspend fun setAiProvider(id: String) = context.dataStore.edit { it[Keys.AI_PROVIDER] = id }
+    suspend fun setAiProvider(id: String) = put(Setting.AI_PROVIDER, id)
 
-    suspend fun setAiBaseUrl(url: String) = context.dataStore.edit { it[Keys.AI_BASE_URL] = url.trim() }
+    suspend fun setAiBaseUrl(url: String) = put(Setting.AI_BASE_URL, url.trim())
 
-    suspend fun setAiModel(model: String) = context.dataStore.edit { it[Keys.AI_MODEL] = model.trim() }
+    suspend fun setAiModel(model: String) = put(Setting.AI_MODEL, model.trim())
 
-    suspend fun setAiApiKey(key: String) = context.dataStore.edit { it[Keys.AI_API_KEY] = key.trim() }
+    suspend fun setAiApiKey(key: String) = put(Setting.AI_API_KEY, key.trim())
 
-    suspend fun setTranslateLang(lang: String) = context.dataStore.edit { it[Keys.TRANSLATE_LANG] = lang }
+    suspend fun setTranslateLang(lang: String) = put(Setting.TRANSLATE_LANG, lang)
 
-    suspend fun setTranslateLimitChars(chars: Int) =
-        context.dataStore.edit { it[Keys.TRANSLATE_LIMIT_CHARS] = chars.coerceAtLeast(0) }
+    suspend fun setTranslateLimitChars(chars: Int) = put(Setting.TRANSLATE_LIMIT_CHARS, chars.coerceAtLeast(0))
 
-    suspend fun setTranslateWhen(mode: String) = context.dataStore.edit { it[Keys.TRANSLATE_WHEN] = mode }
+    suspend fun setTranslateWhen(mode: String) = put(Setting.TRANSLATE_WHEN, mode)
 
-    suspend fun setTranslateScope(scope: String) = context.dataStore.edit { it[Keys.TRANSLATE_SCOPE] = scope }
+    suspend fun setTranslateScope(scope: String) = put(Setting.TRANSLATE_SCOPE, scope)
 
-    suspend fun setCleanArticles(enabled: Boolean) =
-        context.dataStore.edit { it[Keys.CLEAN_ARTICLES] = enabled }
+    suspend fun setCleanArticles(enabled: Boolean) = put(Setting.CLEAN_ARTICLES, enabled)
 
-    suspend fun setTranslateTitles(enabled: Boolean) =
-        context.dataStore.edit { it[Keys.TRANSLATE_TITLES] = enabled }
+    suspend fun setTranslateTitles(enabled: Boolean) = put(Setting.TRANSLATE_TITLES, enabled)
 
     /** Расход символов за день; при смене дня счётчик обнуляется на чтении. */
-    suspend fun translationUsage(day: Int): TranslationUsage =
-        context.dataStore.data.map { p ->
-            val stored = p[Keys.USAGE_DAY] ?: 0
-            if (stored != day) TranslationUsage(day = day) else TranslationUsage(
-                day = stored,
-                chars = p[Keys.USAGE_CHARS] ?: 0,
-                requests = p[Keys.USAGE_REQUESTS] ?: 0,
-            )
-        }.first()
+    suspend fun translationUsage(day: Int): TranslationUsage {
+        val p = store.read()
+        val stored = p.int(Setting.USAGE_DAY)
+        return if (stored != day) TranslationUsage(day = day) else TranslationUsage(
+            day = stored,
+            chars = p.int(Setting.USAGE_CHARS),
+            requests = p.int(Setting.USAGE_REQUESTS),
+        )
+    }
 
     /** Списать израсходованные символы; смена дня — сброс счётчика. */
     suspend fun addTranslationUsage(chars: Int, requests: Int, day: Int): TranslationUsage {
         var result = TranslationUsage(day = day)
-        context.dataStore.edit { p ->
-            val stored = p[Keys.USAGE_DAY] ?: 0
+        store.edit { p ->
+            val stored = p.int(Setting.USAGE_DAY)
             val base = if (stored != day) TranslationUsage(day = day) else TranslationUsage(
                 day = stored,
-                chars = p[Keys.USAGE_CHARS] ?: 0,
-                requests = p[Keys.USAGE_REQUESTS] ?: 0,
+                chars = p.int(Setting.USAGE_CHARS),
+                requests = p.int(Setting.USAGE_REQUESTS),
             )
             result = TranslationUsage(
                 day = day,
                 chars = base.chars + chars.coerceAtLeast(0),
                 requests = base.requests + requests.coerceAtLeast(0),
             )
-            p[Keys.USAGE_DAY] = day
-            p[Keys.USAGE_CHARS] = result.chars
-            p[Keys.USAGE_REQUESTS] = result.requests
+            p.write(Setting.USAGE_DAY, day)
+            p.write(Setting.USAGE_CHARS, result.chars)
+            p.write(Setting.USAGE_REQUESTS, result.requests)
         }
         return result
     }
 
     /** Отчёт последнего прохода перевода/очистки (5.6). */
     suspend fun lastTranslationReport(): String? =
-        context.dataStore.data.map { it[Keys.LAST_REPORT] }.first()
+        store.read().string(Setting.LAST_REPORT).takeIf { it.isNotBlank() }
 
     suspend fun setLastTranslationReport(text: String?) {
-        context.dataStore.edit { p ->
-            if (text.isNullOrBlank()) p.remove(Keys.LAST_REPORT) else p[Keys.LAST_REPORT] = text
+        store.edit { p ->
+            if (text.isNullOrBlank()) p.remove(SettingKeys.string(Setting.LAST_REPORT))
+            else p.write(Setting.LAST_REPORT, text)
         }
     }
 
     // --- кэш темы лончера ---
 
-    suspend fun launcherTheme(): String? = context.dataStore.data.map { it[Keys.LAUNCHER_THEME] }.first()
+    suspend fun launcherTheme(): String? {
+        val p = store.read()
+        return if (p.contains(SettingKeys.string(Setting.LAUNCHER_THEME))) p.string(Setting.LAUNCHER_THEME) else null
+    }
 
-    suspend fun launcherThemeAt(): Long = context.dataStore.data.map { it[Keys.LAUNCHER_THEME_AT] ?: 0L }.first()
+    suspend fun launcherThemeAt(): Long = store.read().long(Setting.LAUNCHER_THEME_AT)
 
-    suspend fun launcherThemeNight(): Int = context.dataStore.data.map { it[Keys.LAUNCHER_THEME_NIGHT] ?: -1 }.first()
+    suspend fun launcherThemeNight(): Int = store.read().int(Setting.LAUNCHER_THEME_NIGHT)
 
     suspend fun writeLauncherTheme(value: String, at: Long, nightMask: Int) {
-        context.dataStore.edit {
-            it[Keys.LAUNCHER_THEME] = value
-            it[Keys.LAUNCHER_THEME_AT] = at
-            it[Keys.LAUNCHER_THEME_NIGHT] = nightMask
+        store.edit {
+            it.write(Setting.LAUNCHER_THEME, value)
+            it.write(Setting.LAUNCHER_THEME_AT, at)
+            it.write(Setting.LAUNCHER_THEME_NIGHT, nightMask)
         }
     }
 
@@ -229,18 +312,18 @@ class SettingsRepository(private val context: Context) {
      * пересчёт темы, когда лончера нет.
      */
     suspend fun markLauncherThemeChecked(at: Long, nightMask: Int) {
-        context.dataStore.edit {
-            it[Keys.LAUNCHER_THEME_AT] = at
-            it[Keys.LAUNCHER_THEME_NIGHT] = nightMask
+        store.edit {
+            it.write(Setting.LAUNCHER_THEME_AT, at)
+            it.write(Setting.LAUNCHER_THEME_NIGHT, nightMask)
         }
     }
 
     /** Сброс кэша (пришёл notifyChange от лончера). */
     suspend fun clearLauncherTheme() {
-        context.dataStore.edit {
-            it.remove(Keys.LAUNCHER_THEME)
-            it[Keys.LAUNCHER_THEME_AT] = 0L
-            it.remove(Keys.LAUNCHER_THEME_NIGHT)
+        store.edit {
+            it.remove(SettingKeys.string(Setting.LAUNCHER_THEME))
+            it.write(Setting.LAUNCHER_THEME_AT, 0L)
+            it.remove(SettingKeys.int(Setting.LAUNCHER_THEME_NIGHT))
         }
     }
 }

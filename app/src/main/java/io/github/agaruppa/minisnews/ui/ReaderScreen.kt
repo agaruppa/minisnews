@@ -2,7 +2,12 @@ package io.github.agaruppa.minisnews.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,11 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -80,6 +87,10 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
     val ui by state.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+
+    // Вид читалки (5.3, 5.4): размер шрифта, межстрочный интервал, поля, тема чтения,
+    // начертание (системные: обычный / жирный / моно), картинки, горизонтальная прокрутка.
+    val readerStyle = rememberReaderStyle(ui)
 
     LaunchedEffect(articleId) { state.load() }
 
@@ -161,7 +172,16 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when {
-                ui.loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                // «Уменьшить анимацию» (5.4): вместо крутящегося индикатора — текст.
+                ui.loading -> if (ui.reduceMotion) {
+                    Text(
+                        text = "Загрузка…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                } else {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                }
 
                 !ui.found -> Text(
                     text = "Статья не найдена",
@@ -169,15 +189,20 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                     modifier = Modifier.align(Alignment.Center),
                 )
 
-                else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                else -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(readerStyle.background ?: MaterialTheme.colorScheme.background),
+                ) {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
                     item(key = "header") {
-                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(readerStyle.marginDp.dp)) {
                             Text(
                                 text = (if (ui.showTranslation) ui.translatedTitle else null)
                                     ?.takeIf { it.isNotBlank() }
                                     ?: ui.title?.takeIf { it.isNotBlank() }
                                     ?: "(без заголовка)",
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = readerStyle.title,
                                 fontWeight = FontWeight.Bold,
                             )
                             Spacer(Modifier.height(8.dp))
@@ -188,14 +213,18 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                                     ui.author?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = readerStyle.secondary,
                             )
                             Spacer(Modifier.height(12.dp))
                             HorizontalDivider()
                         }
                     }
                     item(key = "translate") {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = readerStyle.marginDp.dp, vertical = 4.dp),
+                        ) {
                             when {
                                 ui.translating -> Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -245,7 +274,11 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                     }
                     if (ui.canLoadFullText || ui.loadingFullText || ui.fullTextError != null) {
                         item(key = "fulltext") {
-                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = readerStyle.marginDp.dp, vertical = 4.dp),
+                            ) {
                                 if (ui.loadingFullText) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -282,16 +315,53 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                     } else {
                         ui.blocks
                     }
-                    items(count = blocks.size, key = { "b$it" }) { index ->
-                        BlockView(block = blocks[index], onLink = { openUrl(it) })
+                    if (ui.horizontalScroll && blocks.isNotEmpty()) {
+                        // Горизонтальная прокрутка (5.3): статья разбита на страницы,
+                        // листаются влево-вправо; внутри страницы — обычная вертикальная прокрутка.
+                        item(key = "pages") {
+                            val pages = remember(blocks) { blocks.chunked(READER_PAGE_BLOCKS) }
+                            val pagerState = rememberPagerState(pageCount = { pages.size })
+                            val screenHeight = LocalConfiguration.current.screenHeightDp
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height((screenHeight * 0.72f).dp),
+                                ) { page ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState()),
+                                    ) {
+                                        pages[page].forEach { block ->
+                                            BlockView(block = block, onLink = { openUrl(it) }, style = readerStyle)
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "Страница ${pagerState.currentPage + 1} из ${pages.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = readerStyle.secondary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = readerStyle.marginDp.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        items(count = blocks.size, key = { "b$it" }) { index ->
+                            BlockView(block = blocks[index], onLink = { openUrl(it) }, style = readerStyle)
+                        }
                     }
                     if (blocks.isEmpty()) {
                         item(key = "empty") {
-                            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(readerStyle.marginDp.dp)) {
                                 Text(
                                     text = ui.plainFallback?.takeIf { it.isNotBlank() }
                                         ?: "В ленте нет текста этой статьи — откройте оригинал в браузере.",
                                     style = MaterialTheme.typography.bodyMedium,
+                                    color = readerStyle.text,
                                 )
                                 if (!ui.url.isNullOrBlank()) {
                                     Spacer(Modifier.height(12.dp))
@@ -306,69 +376,139 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                         }
                     }
                     item(key = "tail") { Spacer(Modifier.height(32.dp)) }
+                    }
                 }
             }
         }
     }
 }
 
+/** Сколько блоков статьи кладётся на одну страницу при горизонтальной прокрутке (5.3). */
+private const val READER_PAGE_BLOCKS = 8
+
+/** Готовые цвета и стили текста читалки — считаются из настроек 5.3 один раз на экран. */
+private data class ReaderStyle(
+    val background: Color?,
+    val text: Color,
+    val secondary: Color,
+    val title: TextStyle,
+    val body: TextStyle,
+    val heading1: TextStyle,
+    val heading2: TextStyle,
+    val heading3: TextStyle,
+    val quote: TextStyle,
+    val marginDp: Int,
+    val showImages: Boolean,
+)
+
 @Composable
-private fun BlockView(block: ArticleBlock, onLink: (String) -> Unit) {
+private fun rememberReaderStyle(ui: ReaderUi): ReaderStyle {
+    val scheme = MaterialTheme.colorScheme
+    val typo = MaterialTheme.typography
+    val fontScale = ui.fontSizePercent.coerceIn(70, 200) / 100f
+    val lineScale = ui.lineHeightPercent.coerceIn(80, 220) / 100f
+    val family = if (ui.fontMode == ReaderFont.MONO) FontFamily.Monospace else FontFamily.Default
+    val weight = if (ui.fontMode == ReaderFont.BOLD) FontWeight.Bold else null
+
+    val background: Color? = when (ui.readerTheme) {
+        ReaderTheme.LIGHT -> Color(0xFFFFFFFF)
+        ReaderTheme.DARK -> Color(0xFF121212)
+        ReaderTheme.SEPIA -> Color(0xFFF4ECD8)
+        else -> null // как в приложении
+    }
+    val text = when (ui.readerTheme) {
+        ReaderTheme.LIGHT -> Color(0xFF1A1A1A)
+        ReaderTheme.DARK -> Color(0xFFE6E6E6)
+        ReaderTheme.SEPIA -> Color(0xFF3B3226)
+        else -> scheme.onSurface
+    }
+    val secondary = when (ui.readerTheme) {
+        ReaderTheme.LIGHT -> Color(0xFF5A5A5A)
+        ReaderTheme.DARK -> Color(0xFFA8A8A8)
+        ReaderTheme.SEPIA -> Color(0xFF6B5B45)
+        else -> scheme.onSurfaceVariant
+    }
+    fun TextStyle.scaled(): TextStyle = copy(
+        fontSize = fontSize * fontScale,
+        lineHeight = lineHeight * fontScale * lineScale,
+        fontFamily = family,
+        fontWeight = fontWeight ?: weight,
+        color = text,
+    )
+    return ReaderStyle(
+        background = background,
+        text = text,
+        secondary = secondary,
+        title = typo.headlineSmall.scaled(),
+        body = typo.bodyLarge.scaled(),
+        heading1 = typo.headlineSmall.scaled(),
+        heading2 = typo.titleLarge.scaled(),
+        heading3 = typo.titleMedium.scaled(),
+        quote = typo.bodyMedium.scaled(),
+        marginDp = ui.marginsDp.coerceIn(0, 64),
+        showImages = ui.showImages,
+    )
+}
+
+@Composable
+private fun BlockView(block: ArticleBlock, onLink: (String) -> Unit, style: ReaderStyle) {
+    val pad = style.marginDp.dp
     when (block) {
-        is ArticleBlock.Heading -> {
-            val style = when (block.level) {
-                1 -> MaterialTheme.typography.headlineSmall
-                2 -> MaterialTheme.typography.titleLarge
-                else -> MaterialTheme.typography.titleMedium
-            }
-            RunsText(
-                runs = block.runs,
-                style = style.copy(fontWeight = FontWeight.Bold),
-                onLink = onLink,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-            )
-        }
+        is ArticleBlock.Heading -> RunsText(
+            runs = block.runs,
+            style = when (block.level) {
+                1 -> style.heading1
+                2 -> style.heading2
+                else -> style.heading3
+            }.copy(fontWeight = FontWeight.Bold),
+            onLink = onLink,
+            modifier = Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 16.dp, bottom = 4.dp),
+        )
 
         is ArticleBlock.Paragraph -> RunsText(
             runs = block.runs,
-            style = MaterialTheme.typography.bodyLarge,
+            style = style.body,
             onLink = onLink,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 6.dp),
         )
 
         is ArticleBlock.Quote -> RunsText(
             runs = block.runs,
-            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+            style = style.quote.copy(fontStyle = FontStyle.Italic),
             onLink = onLink,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 28.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = pad + 12.dp, end = pad, top = 6.dp, bottom = 6.dp),
         )
 
         is ArticleBlock.ListItem -> Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 3.dp, bottom = 3.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 3.dp, bottom = 3.dp),
         ) {
             Text(
                 text = if (block.ordered) "${block.number ?: 1}." else "•",
-                style = MaterialTheme.typography.bodyLarge,
+                style = style.body,
+                color = style.text,
                 modifier = Modifier.padding(end = 8.dp),
             )
             RunsText(
                 runs = block.runs,
-                style = MaterialTheme.typography.bodyLarge,
+                style = style.body,
                 onLink = onLink,
                 modifier = Modifier.weight(1f),
             )
         }
 
-        is ArticleBlock.Image -> AsyncImage(
-            model = block.url,
-            contentDescription = block.alt,
-            contentScale = ContentScale.FillWidth,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        // «Показывать картинки» (5.3): выключено — блоки с изображениями пропускаются.
+        is ArticleBlock.Image -> if (style.showImages) {
+            AsyncImage(
+                model = block.url,
+                contentDescription = block.alt,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = pad, vertical = 8.dp),
+            )
+        }
     }
 }
 

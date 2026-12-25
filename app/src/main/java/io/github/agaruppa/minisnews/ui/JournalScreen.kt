@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.refresh.RefreshScope
 
@@ -52,6 +53,11 @@ private sealed interface JournalRow {
 
     data class Day(val day: Int) : JournalRow {
         override val key: String get() = "day-$day"
+    }
+
+    /** Заголовок канала при сортировке «по каналу» (5.2). */
+    data class Feed(val feedId: Long, val title: String) : JournalRow {
+        override val key: String get() = "feed-$feedId"
     }
 
     data class Card(val card: ArticleCard) : JournalRow {
@@ -82,6 +88,8 @@ fun JournalScreen(
     val refresh by state.refresh.collectAsStateWithLifecycle()
     val titlesOn by state.translateTitles.collectAsStateWithLifecycle()
     val targetLang by state.translateLang.collectAsStateWithLifecycle()
+    // Настройки списка статей (5.2).
+    val ui by state.uiSettings.collectAsStateWithLifecycle()
     // Сброс фильтра при удалении выбранного канала/папки: собирается, пока экран в композиции.
     state.selectionGuard.collectAsStateWithLifecycle()
     var scopeMenu by remember { mutableStateOf(false) }
@@ -89,11 +97,19 @@ fun JournalScreen(
 
     LaunchedEffect(Unit) { state.refreshOnOpen() }
 
-    val rows: List<JournalRow> = remember(articles) {
+    val byFeed = ui.listSort == FeedRepository.SORT_FEED
+    val rows: List<JournalRow> = remember(articles, byFeed) {
         val out = ArrayList<JournalRow>(articles.size + 8)
         var lastDay = Int.MIN_VALUE
+        var lastFeed = Long.MIN_VALUE
         for (card in articles) {
-            if (card.publishedDay != lastDay) {
+            if (byFeed) {
+                // «По каналу»: вместо дней — заголовки каналов.
+                if (card.feedId != lastFeed) {
+                    out.add(JournalRow.Feed(card.feedId, card.feedTitle?.takeIf { it.isNotBlank() } ?: card.feedUrl))
+                    lastFeed = card.feedId
+                }
+            } else if (card.publishedDay != lastDay) {
                 out.add(JournalRow.Day(card.publishedDay))
                 lastDay = card.publishedDay
             }
@@ -124,7 +140,7 @@ fun JournalScreen(
             TopAppBar(
                 title = {
                     Text(
-                        if (unreadTotal > 0) "Лента · $unreadTotal" else "Лента",
+                        if (ui.unreadBadgePanel && unreadTotal > 0) "Лента · $unreadTotal" else "Лента",
                         fontWeight = FontWeight.Medium,
                     )
                 },
@@ -184,7 +200,8 @@ fun JournalScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (refresh.running) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                // «Уменьшить анимацию» (5.4): без бегущей полосы, только текст.
+                if (!ui.reduceMotion) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text(
                     text = "Обновление: ${refresh.done} из ${refresh.total}" +
                         if (refresh.newArticles > 0) ", новых ${refresh.newArticles}" else "",
@@ -228,8 +245,14 @@ fun JournalScreen(
                             },
                         )
                         for (folder in folders) {
+                            // Счётчик непрочитанных у папки (5.2): сумма по её каналам.
+                            val folderUnread = if (ui.unreadBadgeFolders) {
+                                feeds.filter { it.folderId == folder.id }.sumOf { unreadByFeed[it.id] ?: 0 }
+                            } else 0
                             DropdownMenuItem(
-                                text = { Text("Папка: ${folder.name}") },
+                                text = {
+                                    Text(if (folderUnread > 0) "Папка: ${folder.name} ($folderUnread)" else "Папка: ${folder.name}")
+                                },
                                 onClick = {
                                     state.selectFolder(folder.id)
                                     scopeMenu = false
@@ -238,7 +261,7 @@ fun JournalScreen(
                         }
                         for (feed in feeds) {
                             val title = feed.title?.takeIf { it.isNotBlank() } ?: feed.url
-                            val unread = unreadByFeed[feed.id] ?: 0
+                            val unread = if (ui.unreadBadgeFeeds) unreadByFeed[feed.id] ?: 0 else 0
                             DropdownMenuItem(
                                 text = { Text(if (unread > 0) "$title ($unread)" else title) },
                                 onClick = {
@@ -272,6 +295,16 @@ fun JournalScreen(
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     items(count = rows.size, key = { rows[it].key }) { index ->
                         when (val row = rows[index]) {
+                            is JournalRow.Feed -> Text(
+                                text = row.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
+                            )
+
                             is JournalRow.Day -> Text(
                                 text = dayLabel(row.day),
                                 style = MaterialTheme.typography.labelLarge,
@@ -289,6 +322,10 @@ fun JournalScreen(
                                     onClick = { onOpenArticle(row.card.id) },
                                     onToggleRead = { state.toggleRead(row.card) },
                                     onToggleStar = { state.toggleStar(row.card) },
+                                    layout = ui.listLayout,
+                                    cardSize = ui.cardSize,
+                                    shortenTitles = ui.shortenTitles,
+                                    showImage = ui.listImages,
                                 )
                                 HorizontalDivider()
                             }

@@ -2,6 +2,7 @@ package io.github.agaruppa.minisnews.ui
 
 import io.github.agaruppa.minisnews.ai.TranslateLangs
 import io.github.agaruppa.minisnews.ai.TranslationEngine
+import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.data.db.ArticleCard
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -58,15 +60,24 @@ class JournalState(
     private val _query = MutableStateFlow(JournalQuery())
     val query: StateFlow<JournalQuery> = _query.asStateFlow()
 
+    /** Настройки для экрана списка (5.2): макет, сортировка, счётчики, размер карточек. */
+    val uiSettings: StateFlow<AppSettings> = settings.settings
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    /** Сортировка берётся из настроек и перезапрашивает журнал при смене. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val articles: StateFlow<List<ArticleCard>> = _query
-        .flatMapLatest { q ->
+    val articles: StateFlow<List<ArticleCard>> = combine(
+        _query,
+        settings.settings.map { it.listSort }.distinctUntilChanged(),
+    ) { q, sort -> q to sort }
+        .flatMapLatest { (q, sort) ->
             repo.journal(
                 unreadOnly = q.filter == JournalFilter.UNREAD,
                 starredOnly = q.filter == JournalFilter.STARRED,
                 feedId = q.feedId,
                 folderId = q.folderId,
                 limit = q.limit,
+                sort = sort,
             )
         }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -97,6 +108,27 @@ class JournalState(
     val refresh: StateFlow<RefreshState> = refreshManager.state
 
     private var lastAutoRefresh = 0L
+
+    /**
+     * «Показывать непрочитанные / все» (5.2): настройка задаёт фильтр по умолчанию и
+     * переключает его при смене; ручной выбор «Звёзды» она не трогает.
+     */
+    init {
+        scope.launch {
+            settings.settings.map { it.showUnreadOnly }.distinctUntilChanged().collect { unreadOnly ->
+                _query.update { q ->
+                    when {
+                        q.filter == JournalFilter.STARRED -> q
+                        unreadOnly && q.filter != JournalFilter.UNREAD ->
+                            q.copy(filter = JournalFilter.UNREAD, limit = PAGE)
+                        !unreadOnly && q.filter == JournalFilter.UNREAD ->
+                            q.copy(filter = JournalFilter.ALL, limit = PAGE)
+                        else -> q
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * Сброс выбора фильтра: удалили канал или папку, выбранные в фильтре, — возвращаем «Все каналы».

@@ -36,11 +36,6 @@ class PackageRulesTest {
         "App" to setOf("App", "ai", "data", "data.db", "net", "parse", "refresh", "theme"),
     )
 
-    /** Точечные исключения: полный FQCN импорта, разрешённый из пакета. */
-    private val allowExact: Map<String, Set<String>> = mapOf(
-        "parse" to setOf("$base.net.FeedCharsets"),
-    )
-
     /** Замороженный список `ui → data.db`: 4 типа-проекции и 6 файлов, больше — красный тест. */
     private val frozenUiDbTypes = setOf("ArticleCard", "FeedEntity", "FolderEntity", "FeedUnread")
     private val frozenUiDbFiles = setOf(
@@ -85,7 +80,6 @@ class PackageRulesTest {
         for (src in sources()) {
             val allowed = allow[src.pkg] ?: error("пакет '${src.pkg}' не описан в allow-list (${src.path})")
             for (imp in src.imports) {
-                if (imp in allowExact[src.pkg].orEmpty()) continue
                 val target = unit(imp)
                 if (target == src.pkg) continue
                 if (target !in allowed) violations += "${src.path}: ${src.pkg} -> $imp"

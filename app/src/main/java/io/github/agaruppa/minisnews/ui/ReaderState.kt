@@ -20,6 +20,21 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Тема чтения (5.3). */
+object ReaderTheme {
+    const val APP = "app"
+    const val LIGHT = "light"
+    const val DARK = "dark"
+    const val SEPIA = "sepia"
+}
+
+/** Начертание текста статьи (5.3): своих шрифтов в проекте нет — системные. */
+object ReaderFont {
+    const val NORMAL = "normal"
+    const val BOLD = "bold"
+    const val MONO = "mono"
+}
+
 /** Данные читалки (3.2). */
 data class ReaderUi(
     val loading: Boolean = true,
@@ -62,6 +77,16 @@ data class ReaderUi(
     val translateWhen: String = TranslateWhen.BUTTON.id,
     /** «Очищать статьи» — подпись кнопки перевода. */
     val cleanArticles: Boolean = true,
+
+    // --- вид читалки (5.3, 5.4) ---
+    val fontMode: String = ReaderFont.NORMAL,
+    val fontSizePercent: Int = 100,
+    val lineHeightPercent: Int = 100,
+    val marginsDp: Int = 16,
+    val readerTheme: String = ReaderTheme.APP,
+    val showImages: Boolean = true,
+    val horizontalScroll: Boolean = false,
+    val reduceMotion: Boolean = false,
 )
 
 /**
@@ -103,6 +128,7 @@ class ReaderState(
             val blocks = withContext(Dispatchers.Default) {
                 ArticleBlocks.fromHtml(source, article.url)
             }
+            val prefs = settings.current()
             _ui.value = ReaderUi(
                 loading = false,
                 found = true,
@@ -117,9 +143,16 @@ class ReaderState(
                 plainFallback = body?.contentText?.takeIf { blocks.isEmpty() && it.isNotBlank() },
                 contentLoaded = article.contentLoaded,
                 canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
+                fontMode = prefs.readerFont,
+                fontSizePercent = prefs.readerFontSize,
+                lineHeightPercent = prefs.readerLineHeight,
+                marginsDp = prefs.readerMargins,
+                readerTheme = prefs.readerTheme,
+                showImages = prefs.readerImages,
+                horizontalScroll = prefs.readerHorizontalScroll,
+                reduceMotion = prefs.reduceMotion,
             )
-            val settings = settings.current()
-            val targetLang = TranslateLangs.resolve(settings.translateLang)
+            val targetLang = TranslateLangs.resolve(prefs.translateLang)
             // Кэш показываем только если он на нужном языке: после смены языка
             // перевода старая версия не подсовывается.
             val cachedHtml = body?.translatedHtml
@@ -137,8 +170,8 @@ class ReaderState(
                     translatedBlocks = translatedBlocks,
                     hasTranslation = hasTranslation,
                     showTranslation = hasTranslation,
-                    translateWhen = settings.translateWhen,
-                    cleanArticles = settings.cleanArticles,
+                    translateWhen = prefs.translateWhen,
+                    cleanArticles = prefs.cleanArticles,
                 )
             }
             if (!article.isRead) {
@@ -146,11 +179,11 @@ class ReaderState(
                 _ui.update { it.copy(isRead = true) }
             }
             // «При открытии» — переводим сразу, если перевода ещё нет (5.6).
-            if (!hasTranslation && settings.translateWhen == TranslateWhen.ON_OPEN.id) {
+            if (!hasTranslation && prefs.translateWhen == TranslateWhen.ON_OPEN.id) {
                 translate()
             }
             // Автозагрузка полного текста — только если включена в настройках (по умолчанию выкл).
-            if (!article.contentLoaded && !article.url.isNullOrBlank() && settings.autoloadFullText) {
+            if (!article.contentLoaded && !article.url.isNullOrBlank() && prefs.autoloadFullText) {
                 loadFullText()
             }
         }
