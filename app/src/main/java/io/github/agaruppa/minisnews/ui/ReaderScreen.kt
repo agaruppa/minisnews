@@ -67,7 +67,16 @@ import io.github.agaruppa.minisnews.parse.TextRun
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
-    val state = remember(articleId) { ReaderState(app, articleId) }
+    val state = remember(articleId) {
+        ReaderState(
+            repo = app.feedRepository,
+            settings = app.settings,
+            fullTextService = app.fullTextService,
+            translationEngine = app.translationEngine,
+            scope = app.appScope,
+            articleId = articleId,
+        )
+    }
     val ui by state.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }

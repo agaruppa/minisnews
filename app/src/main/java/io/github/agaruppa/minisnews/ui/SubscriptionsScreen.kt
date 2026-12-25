@@ -65,7 +65,14 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
-    val state = remember { SubscriptionsState(app) }
+    val state = remember {
+        SubscriptionsState(
+            repo = app.feedRepository,
+            discovery = app.discovery,
+            refreshManager = app.refreshManager,
+            scope = app.appScope,
+        )
+    }
     val feeds by state.feeds.collectAsStateWithLifecycle()
     val folders by state.folders.collectAsStateWithLifecycle()
     val unread by state.unreadByFeed.collectAsStateWithLifecycle()

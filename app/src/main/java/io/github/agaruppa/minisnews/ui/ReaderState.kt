@@ -1,13 +1,16 @@
 package io.github.agaruppa.minisnews.ui
 
-import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.ai.TranslateOutcome
 import io.github.agaruppa.minisnews.ai.TranslateLangs
 import io.github.agaruppa.minisnews.ai.TranslateWhen
+import io.github.agaruppa.minisnews.ai.TranslationEngine
+import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.FullTextService
+import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.parse.ArticleBlock
 import io.github.agaruppa.minisnews.parse.ArticleBlocks
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,8 +67,17 @@ data class ReaderUi(
 /**
  * Читалка: грузит статью и её тело, HTML → блоки (jsoup, без WebView),
  * при открытии автоматически помечает статью прочитанной.
+ *
+ * Зависимости — явными параметрами (composition root `App` собирает их в `ReaderScreen`).
  */
-class ReaderState(private val app: App, private val articleId: Long) {
+class ReaderState(
+    private val repo: FeedRepository,
+    private val settings: SettingsRepository,
+    private val fullTextService: FullTextService,
+    private val translationEngine: TranslationEngine,
+    private val scope: CoroutineScope,
+    private val articleId: Long,
+) {
 
     private val _ui = MutableStateFlow(ReaderUi())
     val ui: StateFlow<ReaderUi> = _ui.asStateFlow()
@@ -78,14 +90,14 @@ class ReaderState(private val app: App, private val articleId: Long) {
     fun load() {
         if (started) return
         started = true
-        app.appScope.launch {
-            val article = app.feedRepository.article(articleId)
+        scope.launch {
+            val article = repo.article(articleId)
             if (article == null) {
                 _ui.value = ReaderUi(loading = false, found = false)
                 return@launch
             }
-            val feed = app.feedRepository.feed(article.feedId)
-            val body = app.feedRepository.body(articleId)
+            val feed = repo.feed(article.feedId)
+            val body = repo.body(articleId)
             val html = body?.contentHtml?.takeIf { it.isNotBlank() }
             val source = html ?: article.summary
             val blocks = withContext(Dispatchers.Default) {
@@ -106,7 +118,7 @@ class ReaderState(private val app: App, private val articleId: Long) {
                 contentLoaded = article.contentLoaded,
                 canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
             )
-            val settings = app.settings.current()
+            val settings = settings.current()
             val targetLang = TranslateLangs.resolve(settings.translateLang)
             // Кэш показываем только если он на нужном языке: после смены языка
             // перевода старая версия не подсовывается.
@@ -130,7 +142,7 @@ class ReaderState(private val app: App, private val articleId: Long) {
                 )
             }
             if (!article.isRead) {
-                app.feedRepository.setRead(articleId, true)
+                repo.setRead(articleId, true)
                 _ui.update { it.copy(isRead = true) }
             }
             // «При открытии» — переводим сразу, если перевода ещё нет (5.6).
@@ -152,8 +164,8 @@ class ReaderState(private val app: App, private val articleId: Long) {
     fun loadFullText() {
         if (_ui.value.loadingFullText) return
         _ui.update { it.copy(loadingFullText = true, fullTextError = null) }
-        app.appScope.launch {
-            when (val outcome = app.fullTextService.load(articleId)) {
+        scope.launch {
+            when (val outcome = fullTextService.load(articleId)) {
                 is FullTextService.Outcome.Ok -> {
                     reloadBody()
                     _ui.update { it.copy(loadingFullText = false, fullTextError = null) }
@@ -170,8 +182,8 @@ class ReaderState(private val app: App, private val articleId: Long) {
 
     /** Перечитывает тело статьи из БД (после загрузки полного текста). */
     private suspend fun reloadBody() {
-        val article = app.feedRepository.article(articleId) ?: return
-        val body = app.feedRepository.body(articleId)
+        val article = repo.article(articleId) ?: return
+        val body = repo.body(articleId)
         val html = body?.contentHtml?.takeIf { it.isNotBlank() }
         val blocks = withContext(Dispatchers.Default) {
             ArticleBlocks.fromHtml(html ?: article.summary, article.url)
@@ -194,9 +206,9 @@ class ReaderState(private val app: App, private val articleId: Long) {
     fun translate(force: Boolean = false) {
         if (_ui.value.translating) return
         _ui.update { it.copy(translating = true, translateError = null, translateNotice = null) }
-        translateJob = app.appScope.launch {
+        translateJob = scope.launch {
             try {
-                when (val outcome = app.translationEngine.translate(articleId, force)) {
+                when (val outcome = translationEngine.translate(articleId, force)) {
                     is TranslateOutcome.Done -> _ui.update {
                         it.copy(
                             translating = false,
@@ -252,12 +264,12 @@ class ReaderState(private val app: App, private val articleId: Long) {
     fun toggleStar() {
         val now = !_ui.value.isStarred
         _ui.update { it.copy(isStarred = now) }
-        app.appScope.launch { app.feedRepository.setStarred(articleId, now) }
+        scope.launch { repo.setStarred(articleId, now) }
     }
 
     fun toggleRead() {
         val now = !_ui.value.isRead
         _ui.update { it.copy(isRead = now) }
-        app.appScope.launch { app.feedRepository.setRead(articleId, now) }
+        scope.launch { repo.setRead(articleId, now) }
     }
 }

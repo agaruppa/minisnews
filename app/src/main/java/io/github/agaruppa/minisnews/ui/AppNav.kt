@@ -23,7 +23,15 @@ sealed interface Screen {
 @Composable
 fun AppNav(app: App) {
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Journal)) }
-    val journalState = remember { JournalState(app) }
+    val journalState = remember {
+        JournalState(
+            repo = app.feedRepository,
+            settings = app.settings,
+            refreshManager = app.refreshManager,
+            translationEngine = app.translationEngine,
+            scope = app.appScope,
+        )
+    }
 
     val push: (Screen) -> Unit = { stack = stack + it }
     val pop: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }

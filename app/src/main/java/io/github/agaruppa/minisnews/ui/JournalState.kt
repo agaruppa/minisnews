@@ -1,13 +1,17 @@
 package io.github.agaruppa.minisnews.ui
 
-import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.ai.TranslateLangs
+import io.github.agaruppa.minisnews.ai.TranslationEngine
+import io.github.agaruppa.minisnews.data.FeedRepository
+import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.data.db.FeedUnread
 import io.github.agaruppa.minisnews.data.db.FolderEntity
+import io.github.agaruppa.minisnews.refresh.RefreshManager
 import io.github.agaruppa.minisnews.refresh.RefreshScope
 import io.github.agaruppa.minisnews.refresh.RefreshState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,8 +43,17 @@ data class JournalQuery(
 /**
  * Состояние журнала: фильтр, выбранная папка/канал, страница (LIMIT растёт при прокрутке),
  * счётчики непрочитанных, прогресс обновления, действия со статьями.
+ *
+ * Зависимости — явными параметрами (composition root `App` собирает их в `AppNav`):
+ * состояние не тянет сервисы из `App` по месту и проверяется без Android-Application.
  */
-class JournalState(private val app: App) {
+class JournalState(
+    private val repo: FeedRepository,
+    private val settings: SettingsRepository,
+    private val refreshManager: RefreshManager,
+    private val translationEngine: TranslationEngine,
+    private val scope: CoroutineScope,
+) {
 
     private val _query = MutableStateFlow(JournalQuery())
     val query: StateFlow<JournalQuery> = _query.asStateFlow()
@@ -48,7 +61,7 @@ class JournalState(private val app: App) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val articles: StateFlow<List<ArticleCard>> = _query
         .flatMapLatest { q ->
-            app.feedRepository.journal(
+            repo.journal(
                 unreadOnly = q.filter == JournalFilter.UNREAD,
                 starredOnly = q.filter == JournalFilter.STARRED,
                 feedId = q.feedId,
@@ -56,44 +69,44 @@ class JournalState(private val app: App) {
                 limit = q.limit,
             )
         }
-        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Показывать переведённые заголовки в списке (5.6). */
-    val translateTitles: StateFlow<Boolean> = app.settings.settings
+    val translateTitles: StateFlow<Boolean> = settings.settings
         .map { it.translateTitles }
-        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), true)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), true)
 
     /** Язык перевода из настроек — по нему сверяется кэш заголовка. */
-    val translateLang: StateFlow<String> = app.settings.settings
+    val translateLang: StateFlow<String> = settings.settings
         .map { TranslateLangs.resolve(it.translateLang) }
-        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), "ru")
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "ru")
 
-    val feeds: StateFlow<List<FeedEntity>> = app.feedRepository.feeds
-        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val feeds: StateFlow<List<FeedEntity>> = repo.feeds
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val folders: StateFlow<List<FolderEntity>> = app.feedRepository.folders
-        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val folders: StateFlow<List<FolderEntity>> = repo.folders
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val unreadByFeed: StateFlow<Map<Long, Int>> = app.feedRepository.unreadByFeed
+    val unreadByFeed: StateFlow<Map<Long, Int>> = repo.unreadByFeed
         .map { list: List<FeedUnread> -> list.associate { it.feedId to it.unread } }
-        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    val unreadTotal: StateFlow<Int> = app.feedRepository.unreadTotal
-        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), 0)
+    val unreadTotal: StateFlow<Int> = repo.unreadTotal
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val refresh: StateFlow<RefreshState> = app.refreshManager.state
+    val refresh: StateFlow<RefreshState> = refreshManager.state
 
     private var lastAutoRefresh = 0L
 
     /**
      * Сброс выбора фильтра: удалили канал или папку, выбранные в фильтре, — возвращаем «Все каналы».
      * Живёт только пока есть подписчик (WhileSubscribed): собирается в JournalScreen через
-     * collectAsStateWithLifecycle и отменяется вместе с композицией, а не висит в app.appScope.
+     * collectAsStateWithLifecycle и отменяется вместе с композицией, а не висит в scope.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val selectionGuard: StateFlow<Unit> = combine(
-        app.feedRepository.feeds,
-        app.feedRepository.folders,
+        repo.feeds,
+        repo.folders,
     ) { list, folders -> list to folders }
         .onEach { (list, folders) ->
             val feedId = _query.value.feedId
@@ -106,7 +119,7 @@ class JournalState(private val app: App) {
             }
         }
         .map { Unit }
-        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), Unit)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Unit)
 
     fun setFilter(filter: JournalFilter) = _query.update {
         it.copy(filter = filter, limit = PAGE)
@@ -129,18 +142,18 @@ class JournalState(private val app: App) {
     }
 
     fun refreshAll() {
-        app.appScope.launch {
-            app.refreshManager.refreshAll()
+        scope.launch {
+            refreshManager.refreshAll()
             // «В фоне после обновления» (5.6): перевести свежие статьи, не блокируя экран.
-            app.translationEngine.afterRefresh()
+            translationEngine.afterRefresh()
         }
     }
 
     /** Обновление выбранной области (3.5): всё, папка или канал. */
-    fun refreshScope(scope: RefreshScope) {
-        app.appScope.launch {
-            app.refreshManager.refresh(scope)
-            app.translationEngine.afterRefresh()
+    fun refreshScope(target: RefreshScope) {
+        scope.launch {
+            refreshManager.refresh(target)
+            translationEngine.afterRefresh()
         }
     }
 
@@ -159,27 +172,27 @@ class JournalState(private val app: App) {
         val now = System.currentTimeMillis()
         if (now - lastAutoRefresh < 60_000) return
         lastAutoRefresh = now
-        app.appScope.launch {
-            if (app.settings.current().refreshOnOpen) {
-                app.refreshManager.refreshAll()
-                app.translationEngine.afterRefresh()
+        scope.launch {
+            if (settings.current().refreshOnOpen) {
+                refreshManager.refreshAll()
+                translationEngine.afterRefresh()
             }
         }
     }
 
     fun toggleRead(card: ArticleCard) {
-        app.appScope.launch { app.feedRepository.setRead(card.id, !card.isRead) }
+        scope.launch { repo.setRead(card.id, !card.isRead) }
     }
 
     fun toggleStar(card: ArticleCard) {
-        app.appScope.launch { app.feedRepository.setStarred(card.id, !card.isStarred) }
+        scope.launch { repo.setStarred(card.id, !card.isStarred) }
     }
 
     /** «Прочитать всё» в текущем фильтре (с учётом выбранной папки/канала). */
     fun markAllRead() {
         val q = _query.value
-        app.appScope.launch {
-            app.feedRepository.markAllRead(
+        scope.launch {
+            repo.markAllRead(
                 feedId = q.feedId,
                 folderId = q.folderId,
                 starredOnly = q.filter == JournalFilter.STARRED,
