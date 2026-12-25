@@ -1,6 +1,7 @@
 package io.github.agaruppa.minisnews.ui
 
 import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.data.FullTextService
 import io.github.agaruppa.minisnews.parse.ArticleBlock
 import io.github.agaruppa.minisnews.parse.ArticleBlocks
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,14 @@ data class ReaderUi(
     val isRead: Boolean = false,
     val blocks: List<ArticleBlock> = emptyList(),
     val plainFallback: String? = null,
+    /** Полный текст уже в article_bodies (из ленты или загружен с сайта). */
+    val contentLoaded: Boolean = false,
+    /** Идёт загрузка полного текста с сайта. */
+    val loadingFullText: Boolean = false,
+    /** Ошибка загрузки полного текста (показывается в читалке). */
+    val fullTextError: String? = null,
+    /** Кнопку «Загрузить полный текст» есть смысл показывать. */
+    val canLoadFullText: Boolean = false,
 )
 
 /**
@@ -65,11 +74,61 @@ class ReaderState(private val app: App, private val articleId: Long) {
                 isRead = article.isRead,
                 blocks = blocks,
                 plainFallback = body?.contentText?.takeIf { blocks.isEmpty() && it.isNotBlank() },
+                contentLoaded = article.contentLoaded,
+                canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
             )
             if (!article.isRead) {
                 app.feedRepository.setRead(articleId, true)
                 _ui.update { it.copy(isRead = true) }
             }
+            // Автозагрузка полного текста — только если включена в настройках (по умолчанию выкл).
+            if (!article.contentLoaded && !article.url.isNullOrBlank() &&
+                app.settings.current().autoloadFullText
+            ) {
+                loadFullText()
+            }
+        }
+    }
+
+    /**
+     * «Загрузить полный текст» (4.3): страница по URL статьи → экстрактор → AdStrip → БД,
+     * после чего читалка перечитывает тело из БД. Повторное открытие статьи берёт готовый
+     * текст из `article_bodies` и в сеть не идёт.
+     */
+    fun loadFullText() {
+        if (_ui.value.loadingFullText) return
+        _ui.update { it.copy(loadingFullText = true, fullTextError = null) }
+        app.appScope.launch {
+            when (val outcome = app.fullTextService.load(articleId)) {
+                is FullTextService.Outcome.Ok -> {
+                    reloadBody()
+                    _ui.update { it.copy(loadingFullText = false, fullTextError = null) }
+                }
+
+                FullTextService.Outcome.NoUrl ->
+                    _ui.update { it.copy(loadingFullText = false, fullTextError = "У статьи нет адреса") }
+
+                is FullTextService.Outcome.Failure ->
+                    _ui.update { it.copy(loadingFullText = false, fullTextError = outcome.message) }
+            }
+        }
+    }
+
+    /** Перечитывает тело статьи из БД (после загрузки полного текста). */
+    private suspend fun reloadBody() {
+        val article = app.feedRepository.article(articleId) ?: return
+        val body = app.feedRepository.body(articleId)
+        val html = body?.contentHtml?.takeIf { it.isNotBlank() }
+        val blocks = withContext(Dispatchers.Default) {
+            ArticleBlocks.fromHtml(html ?: article.summary, article.url)
+        }
+        _ui.update {
+            it.copy(
+                contentLoaded = article.contentLoaded,
+                canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
+                blocks = blocks,
+                plainFallback = body?.contentText?.takeIf { blocks.isEmpty() && it.isNotBlank() },
+            )
         }
     }
 

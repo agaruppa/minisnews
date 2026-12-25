@@ -7,15 +7,18 @@ import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.data.db.ArticleEntity
 import io.github.agaruppa.minisnews.data.db.ArticleFtsEntity
 import io.github.agaruppa.minisnews.data.db.FeedEntity
+import io.github.agaruppa.minisnews.data.db.FeedDayCount
 import io.github.agaruppa.minisnews.data.db.FeedUnread
 import io.github.agaruppa.minisnews.data.db.FolderEntity
 import io.github.agaruppa.minisnews.parse.ArticleBlocks
+import io.github.agaruppa.minisnews.parse.ExtractedArticle
 import io.github.agaruppa.minisnews.parse.FtsQuery
 import io.github.agaruppa.minisnews.parse.Opml
 import io.github.agaruppa.minisnews.parse.ParsedFeed
 import io.github.agaruppa.minisnews.parse.ParsedItem
 import io.github.agaruppa.minisnews.parse.Text
 import kotlinx.coroutines.flow.Flow
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 
@@ -115,7 +118,12 @@ class FeedRepository(private val db: AppDatabase) {
         feedId: Long?,
         folderId: Long?,
         limit: Int,
-    ): Flow<List<ArticleCard>> = articleDao.observeJournal(unreadOnly, starredOnly, feedId, folderId, limit)
+        ignoreQuota: Boolean = false,
+    ): Flow<List<ArticleCard>> =
+        articleDao.observeJournal(unreadOnly, starredOnly, feedId, folderId, limit, ignoreQuota)
+
+    /** Сколько статей каждого канала приходится на день [day] (счётчик квоты в подписках). */
+    fun dayCounts(day: Int): Flow<List<FeedDayCount>> = articleDao.observeDayCounts(day)
 
     suspend fun search(query: String, limit: Int = 100): List<ArticleCard> {
         val match = FtsQuery.build(query) ?: return emptyList()
@@ -139,14 +147,26 @@ class FeedRepository(private val db: AppDatabase) {
 
     /**
      * Очистка кэша: удаляет статьи старше [days] дней (звёзды не трогает) вместе с их
-     * записями FTS. @return сколько статей удалено.
+     * записями FTS и телами (`article_bodies`). Порядок — тела, FTS, затем сами статьи,
+     * одной транзакцией: недоделанной очистки не остаётся. @return сколько статей удалено.
      */
     suspend fun pruneOlderThan(days: Int, keepUnread: Boolean = true, now: Long = System.currentTimeMillis()): Int {
         if (days <= 0) return 0
         val cutoff = now - days.toLong() * 24L * 60L * 60L * 1000L
-        val deleted = articleDao.deleteOlderThan(cutoff, keepUnread)
-        val orphans = articleDao.orphanFtsIds()
-        if (orphans.isNotEmpty()) articleDao.deleteFts(orphans)
+        var deleted = 0
+        db.withTransaction {
+            val ids = articleDao.idsOlderThan(cutoff, keepUnread)
+            if (ids.isNotEmpty()) {
+                articleDao.deleteBodies(ids)
+                articleDao.deleteFts(ids)
+            }
+            deleted = articleDao.deleteOlderThan(cutoff, keepUnread)
+            // Страховка: осиротевшие хвосты после ручных правок или старых версий.
+            val orphanFts = articleDao.orphanFtsIds()
+            if (orphanFts.isNotEmpty()) articleDao.deleteFts(orphanFts)
+            val orphanBodies = articleDao.orphanBodyIds()
+            if (orphanBodies.isNotEmpty()) articleDao.deleteBodies(orphanBodies)
+        }
         return deleted
     }
 
@@ -155,6 +175,49 @@ class FeedRepository(private val db: AppDatabase) {
 
     suspend fun countOverQuota(feedId: Long, day: Int, quota: Int): Int =
         articleDao.countOverQuota(feedId, day, quota)
+
+    /** Суточная квота канала (0 — без ограничения). */
+    suspend fun setDailyQuota(feedId: Long, quota: Int) = feedDao.setDailyQuota(feedId, quota.coerceAtLeast(0))
+
+    /**
+     * Сохраняет полный текст, загруженный с сайта (4.3): тело статьи, отметки
+     * `content_loaded` / `cleaned_at` / `content_hash` и запись FTS — одной транзакцией.
+     * Переведённый HTML (этап 4) сохраняется, если он был.
+     * @return true, если текст записан.
+     */
+    suspend fun saveFullText(
+        articleId: Long,
+        extracted: ExtractedArticle,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (extracted.contentText.isBlank() && extracted.contentHtml.isBlank()) return false
+        val article = articleDao.getById(articleId) ?: return false
+        val hash = sha256(extracted.contentText)
+        // Заголовок из ленты не перетираем; если его не было — берём со страницы.
+        val title = article.title?.takeIf { it.isNotBlank() }
+            ?: extracted.title?.takeIf { it.isNotBlank() }
+        db.withTransaction {
+            if (article.title.isNullOrBlank() && title != null) articleDao.setTitle(articleId, title)
+            val previous = articleDao.body(articleId)
+            articleDao.upsertBody(
+                ArticleBodyEntity(
+                    articleId = articleId,
+                    contentHtml = extracted.contentHtml,
+                    contentText = extracted.contentText.takeIf { it.isNotBlank() },
+                    translatedHtml = previous?.translatedHtml,
+                )
+            )
+            articleDao.markContentLoaded(articleId, now, hash)
+            articleDao.upsertFts(
+                ArticleFtsEntity(
+                    rowId = articleId,
+                    title = title.orEmpty(),
+                    contentText = extracted.contentText,
+                )
+            )
+        }
+        return true
+    }
 
     /**
      * Сохраняет разобранную ленту: статьи + их тела + записи FTS + мета канала — одной транзакцией.
@@ -238,10 +301,20 @@ class FeedRepository(private val db: AppDatabase) {
     }
 
     companion object {
+        /** Короткий хеш текста статьи: по нему видно, что тело уже обновлялось (content_hash). */
+        fun sha256(text: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+            return digest.take(16).joinToString("") { "%02x".format(it) }
+        }
+
         /** Дата вида 20261225 в локальной зоне (под квоту и журнал). */
         fun localDay(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): Int {
             val d = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
             return d.year * 10000 + d.monthValue * 100 + d.dayOfMonth
         }
+
+        /** Сегодняшний ключ дня (20261225) — для счётчика суточной квоты. */
+        fun todayKey(now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Int =
+            localDay(now, zone)
     }
 }

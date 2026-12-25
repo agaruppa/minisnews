@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +69,7 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
     val feeds by state.feeds.collectAsStateWithLifecycle()
     val folders by state.folders.collectAsStateWithLifecycle()
     val unread by state.unreadByFeed.collectAsStateWithLifecycle()
+    val today by state.todayCounts.collectAsStateWithLifecycle()
     val refresh by state.refresh.collectAsStateWithLifecycle()
     val adding by state.adding.collectAsStateWithLifecycle()
     val message by state.message.collectAsStateWithLifecycle()
@@ -82,6 +84,7 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
     var deleteFeed by remember { mutableStateOf<FeedEntity?>(null) }
     var renameFolder by remember { mutableStateOf<FolderEntity?>(null) }
     var deleteFolder by remember { mutableStateOf<FolderEntity?>(null) }
+    var quotaFeed by remember { mutableStateOf<FeedEntity?>(null) }
 
     val openOpml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -136,25 +139,27 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
                         Icon(Icons.Default.Refresh, contentDescription = "Обновить все")
                     }
                     var menu by remember { mutableStateOf(false) }
-                    IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Импорт OPML") },
-                            onClick = {
-                                menu = false
-                                openOpml.launch(arrayOf("*/*"))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Экспорт OPML") },
-                            enabled = feeds.isNotEmpty(),
-                            onClick = {
-                                menu = false
-                                saveOpml.launch("minisnews.opml")
-                            },
-                        )
+                    Box {
+                        IconButton(onClick = { menu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Импорт OPML") },
+                                onClick = {
+                                    menu = false
+                                    openOpml.launch(arrayOf("*/*"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Экспорт OPML") },
+                                enabled = feeds.isNotEmpty(),
+                                onClick = {
+                                    menu = false
+                                    saveOpml.launch("minisnews.opml")
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -207,8 +212,11 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
                             FeedRow(
                                 feed = feed,
                                 unread = unread[feed.id] ?: 0,
+                                today = today[feed.id] ?: 0,
                                 onRename = { renameFeed = feed },
                                 onMove = { moveFeed = feed },
+                                onQuota = { quotaFeed = feed },
+                                onRefresh = { state.refreshFeed(feed) },
                                 onDelete = { deleteFeed = feed },
                             )
                             HorizontalDivider()
@@ -230,11 +238,34 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(onClick = { renameFolder = folder }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Переименовать папку")
-                                }
-                                IconButton(onClick = { deleteFolder = folder }) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Удалить папку")
+                                var folderMenu by remember { mutableStateOf(false) }
+                                Box {
+                                    IconButton(onClick = { folderMenu = true }) {
+                                        Icon(Icons.Default.MoreVert, contentDescription = "Действия с папкой")
+                                    }
+                                    DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Переименовать") },
+                                            onClick = {
+                                                folderMenu = false
+                                                renameFolder = folder
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Обновить папку") },
+                                            onClick = {
+                                                folderMenu = false
+                                                state.refreshFolder(folder)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Удалить") },
+                                            onClick = {
+                                                folderMenu = false
+                                                deleteFolder = folder
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -243,8 +274,11 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
                             FeedRow(
                                 feed = feed,
                                 unread = unread[feed.id] ?: 0,
+                                today = today[feed.id] ?: 0,
                                 onRename = { renameFeed = feed },
                                 onMove = { moveFeed = feed },
+                                onQuota = { quotaFeed = feed },
+                                onRefresh = { state.refreshFeed(feed) },
                                 onDelete = { deleteFeed = feed },
                             )
                             HorizontalDivider()
@@ -293,6 +327,24 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
             onConfirm = { name ->
                 renameFeed = null
                 state.renameFeed(feed, name)
+            },
+        )
+    }
+    quotaFeed?.let { feed ->
+        TextInputDialog(
+            title = "Квота канала в день",
+            label = "Статей в день (0 — без ограничения)",
+            initial = feed.dailyQuota.toString(),
+            confirm = "Сохранить",
+            onDismiss = { quotaFeed = null },
+            onConfirm = { value ->
+                val n = value.trim().toIntOrNull()
+                if (n == null || n < 0) {
+                    state.say("Нужно целое число от 0")
+                } else {
+                    quotaFeed = null
+                    state.setQuota(feed, n)
+                }
             },
         )
     }
@@ -383,8 +435,11 @@ private fun FolderChoice(label: String, selected: Boolean, onClick: () -> Unit) 
 private fun FeedRow(
     feed: FeedEntity,
     unread: Int,
+    today: Int,
     onRename: () -> Unit,
     onMove: () -> Unit,
+    onQuota: () -> Unit,
+    onRefresh: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -408,6 +463,17 @@ private fun FeedRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Text(
+                text = if (feed.dailyQuota > 0) {
+                    "Квота: ${feed.dailyQuota} в день · сегодня $today"
+                } else {
+                    "Квота: без ограничения · сегодня $today"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (!feed.error.isNullOrBlank()) {
                 Text(
                     text = "Ошибка: ${feed.error}",
@@ -418,31 +484,48 @@ private fun FeedRow(
                 )
             }
         }
-        IconButton(onClick = { menu = true }) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Действия")
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text("Переименовать") },
-                onClick = {
-                    menu = false
-                    onRename()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Перенести в папку") },
-                onClick = {
-                    menu = false
-                    onMove()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Удалить") },
-                onClick = {
-                    menu = false
-                    onDelete()
-                },
-            )
+        // Якорь: DropdownMenu в Row без Box встаёт не к своей кнопке (замечание приёмки).
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Действия")
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Обновить канал") },
+                    onClick = {
+                        menu = false
+                        onRefresh()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Квота в день…") },
+                    onClick = {
+                        menu = false
+                        onQuota()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Переименовать") },
+                    onClick = {
+                        menu = false
+                        onRename()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Перенести в папку") },
+                    onClick = {
+                        menu = false
+                        onMove()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Удалить") },
+                    onClick = {
+                        menu = false
+                        onDelete()
+                    },
+                )
+            }
         }
     }
 }

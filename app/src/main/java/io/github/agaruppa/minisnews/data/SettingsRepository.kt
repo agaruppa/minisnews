@@ -23,6 +23,8 @@ data class AppSettings(
     val themeMode: String = "launcher",
     /** Очистка кэша: статьи старше стольких дней (0 — не чистить). */
     val cleanupDays: Int = 30,
+    /** Читалка: автоматически тянуть полный текст статьи с сайта при открытии (по умолчанию выкл). */
+    val autoloadFullText: Boolean = false,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "minisnews_settings")
@@ -35,6 +37,7 @@ class SettingsRepository(private val context: Context) {
         val REFRESH_ON_OPEN = booleanPreferencesKey("refresh_on_open")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CLEANUP_DAYS = intPreferencesKey("cleanup_days")
+        val AUTOLOAD_FULL_TEXT = booleanPreferencesKey("autoload_full_text")
 
         // Кэш темы лончера (контракт темы, п. 5): строка палитры, время записи, маска ночи.
         val LAUNCHER_THEME = stringPreferencesKey("launcher_theme")
@@ -49,6 +52,7 @@ class SettingsRepository(private val context: Context) {
             refreshOnOpen = p[Keys.REFRESH_ON_OPEN] ?: true,
             themeMode = p[Keys.THEME_MODE] ?: "launcher",
             cleanupDays = p[Keys.CLEANUP_DAYS] ?: 30,
+            autoloadFullText = p[Keys.AUTOLOAD_FULL_TEXT] ?: false,
         )
     }
 
@@ -72,6 +76,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setCleanupDays(days: Int) {
         context.dataStore.edit { it[Keys.CLEANUP_DAYS] = days }
+    }
+
+    suspend fun setAutoloadFullText(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTOLOAD_FULL_TEXT] = enabled }
     }
 
     // --- кэш темы лончера ---

@@ -62,10 +62,21 @@ class RefreshManager(
     private val mutex = Mutex()
 
     /** Обновляет все каналы; повторный вызов во время работы возвращает текущее состояние. */
-    suspend fun refreshAll(): RefreshState {
+    suspend fun refreshAll(): RefreshState = refresh(RefreshScope.All)
+
+    /**
+     * Обновляет выбранную область (3.5): все каналы, каналы папки или один канал.
+     * Прогресс — в общий [state]; каналы вне области не запрашиваются вовсе.
+     * Повторный вызов во время работы возвращает текущее состояние.
+     */
+    suspend fun refresh(scope: RefreshScope): RefreshState {
         if (!mutex.tryLock()) return _state.value
         try {
-            val feeds = repository.feedList()
+            val feeds = when (scope) {
+                RefreshScope.All -> repository.feedList()
+                is RefreshScope.Folder -> repository.feedList().filter { it.folderId == scope.folderId }
+                is RefreshScope.Feed -> repository.feedList().filter { it.id == scope.feedId }
+            }
             _state.value = RefreshState(running = true, total = feeds.size)
             val semaphore = Semaphore(parallelism)
             coroutineScope {

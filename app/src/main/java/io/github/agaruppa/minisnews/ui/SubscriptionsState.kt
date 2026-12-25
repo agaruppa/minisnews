@@ -3,7 +3,9 @@ package io.github.agaruppa.minisnews.ui
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.data.db.FolderEntity
+import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.net.FeedDiscovery
+import io.github.agaruppa.minisnews.refresh.RefreshScope
 import io.github.agaruppa.minisnews.refresh.RefreshState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +36,12 @@ class SubscriptionsState(private val app: App) {
         .map { list -> list.associate { it.feedId to it.unread } }
         .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** Сколько статей каждого канала приходится на сегодняшний день — счётчик квоты (4.2). */
+    val todayCounts: StateFlow<Map<Long, Int>> = app.feedRepository
+        .dayCounts(FeedRepository.todayKey())
+        .map { list -> list.associate { it.feedId to it.total } }
+        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     val refresh: StateFlow<RefreshState> = app.refreshManager.state
 
     private val _adding = MutableStateFlow(false)
@@ -44,6 +52,21 @@ class SubscriptionsState(private val app: App) {
 
     fun refreshAll() {
         app.appScope.launch { app.refreshManager.refreshAll() }
+    }
+
+    /** Обновить один канал (меню канала в подписках). */
+    fun refreshFeed(feed: FeedEntity) {
+        app.appScope.launch { app.refreshManager.refresh(RefreshScope.Feed(feed.id)) }
+    }
+
+    /** Обновить все каналы папки (меню папки в подписках). */
+    fun refreshFolder(folder: FolderEntity) {
+        app.appScope.launch { app.refreshManager.refresh(RefreshScope.Folder(folder.id)) }
+    }
+
+    /** Суточная квота канала: 0 — без ограничения. */
+    fun setQuota(feed: FeedEntity, quota: Int) {
+        app.appScope.launch { app.feedRepository.setDailyQuota(feed.id, quota) }
     }
 
     fun clearMessage() {

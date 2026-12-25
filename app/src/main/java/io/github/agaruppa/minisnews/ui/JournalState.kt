@@ -5,6 +5,7 @@ import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.data.db.FeedUnread
 import io.github.agaruppa.minisnews.data.db.FolderEntity
+import io.github.agaruppa.minisnews.refresh.RefreshScope
 import io.github.agaruppa.minisnews.refresh.RefreshState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,6 +119,21 @@ class JournalState(private val app: App) {
 
     fun refreshAll() {
         app.appScope.launch { app.refreshManager.refreshAll() }
+    }
+
+    /** Обновление выбранной области (3.5): всё, папка или канал. */
+    fun refreshScope(scope: RefreshScope) {
+        app.appScope.launch { app.refreshManager.refresh(scope) }
+    }
+
+    /** Область обновления по текущему выбору в журнале: папка/канал важнее «всего». */
+    fun currentScope(): RefreshScope {
+        val q = _query.value
+        return when {
+            q.feedId != null -> RefreshScope.Feed(q.feedId)
+            q.folderId != null -> RefreshScope.Folder(q.folderId)
+            else -> RefreshScope.All
+        }
     }
 
     /** Обновление при открытии приложения (настройка «обновлять при открытии»). */

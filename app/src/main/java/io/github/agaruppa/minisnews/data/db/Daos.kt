@@ -140,6 +140,14 @@ interface ArticleDao {
     /**
      * Журнал: лёгкая проекция без article_bodies, фильтры «все / непрочитанные / звёзды»,
      * канал или папка, жёсткий LIMIT с подгрузкой старых.
+     *
+     * Суточная квота канала (4.2) применяется прямо здесь, той же семантикой, что в MyNews:
+     * на канал в один локальный день публикации (`published_day`) показываются N самых свежих
+     * статей, всё, что старше внутри дня, скрыто; звёзды не считаются и не скрываются;
+     * `daily_quota = 0` — без ограничения. Ранг считается коррелированным подзапросом
+     * (COUNT более свежих в том же дне) — это тот же ROW_NUMBER() OVER (...), только без
+     * оконной функции, чтобы работал индекс `feed_id, published_day, published_at`.
+     * `ignoreQuota = 1` — обход квоты (отладка и тесты).
      */
     @Query(
         """
@@ -153,6 +161,21 @@ interface ArticleDao {
           AND (:starredOnly = 0 OR a.is_starred = 1)
           AND (:feedId IS NULL OR a.feed_id = :feedId)
           AND (:folderId IS NULL OR f.folder_id = :folderId)
+          AND (
+              :ignoreQuota = 1
+              OR f.daily_quota <= 0
+              OR a.is_starred = 1
+              OR (
+                  SELECT COUNT(*) FROM articles x
+                  WHERE x.feed_id = a.feed_id
+                    AND x.published_day = a.published_day
+                    AND x.is_starred = 0
+                    AND (
+                        x.published_at > a.published_at
+                        OR (x.published_at = a.published_at AND x.id > a.id)
+                    )
+              ) < f.daily_quota
+          )
         ORDER BY a.published_at DESC, a.id DESC
         LIMIT :limit
         """
@@ -163,7 +186,12 @@ interface ArticleDao {
         feedId: Long?,
         folderId: Long?,
         limit: Int,
+        ignoreQuota: Boolean,
     ): Flow<List<ArticleCard>>
+
+    /** Сколько статей канала приходится на день (для счётчика квоты в подписках). */
+    @Query("SELECT feed_id AS feedId, COUNT(*) AS total FROM articles WHERE published_day = :day GROUP BY feed_id")
+    fun observeDayCounts(day: Int): Flow<List<FeedDayCount>>
 
     /** Непрочитанные по каналам (счётчики в списке подписок и в панели). */
     @Query("SELECT feed_id AS feedId, COUNT(*) AS unread FROM articles WHERE is_read = 0 GROUP BY feed_id")
@@ -194,6 +222,32 @@ interface ArticleDao {
         """
     )
     suspend fun deleteOlderThan(cutoff: Long, keepUnread: Boolean): Int
+
+    /** Те же статьи, но только их id — чтобы вычистить FTS и тела до удаления строк. */
+    @Query(
+        """
+        SELECT id FROM articles
+        WHERE published_at < :cutoff
+          AND is_starred = 0
+          AND (:keepUnread = 0 OR is_read = 1)
+        """
+    )
+    suspend fun idsOlderThan(cutoff: Long, keepUnread: Boolean): List<Long>
+
+    /** Заголовок статьи (заполняется со страницы, если в ленте его не было). */
+    @Query("UPDATE articles SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String)
+
+    /** Полный текст загружен с сайта: отметка в статье (content_loaded, cleaned_at, content_hash). */
+    @Query("UPDATE articles SET content_loaded = 1, cleaned_at = :at, content_hash = :hash WHERE id = :id")
+    suspend fun markContentLoaded(id: Long, at: Long, hash: String?)
+
+    /** Тела статей, оставшиеся без статьи (страховка после ручных правок). */
+    @Query("SELECT article_id FROM article_bodies WHERE article_id NOT IN (SELECT id FROM articles)")
+    suspend fun orphanBodyIds(): List<Long>
+
+    @Query("DELETE FROM article_bodies WHERE article_id IN (:ids)")
+    suspend fun deleteBodies(ids: List<Long>)
 
     // --- поиск (FTS4 unicode61) ---
 

@@ -161,6 +161,26 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
+            SectionTitle("Читалка")
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Автозагрузка полного текста", modifier = Modifier.weight(1f))
+                Switch(
+                    checked = settings.autoloadFullText,
+                    onCheckedChange = { v -> scope.launch { app.settings.setAutoloadFullText(v) } },
+                )
+            }
+            Text(
+                text = "Полный текст статьи скачивается с сайта при открытии. Выключено — только по кнопке.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
             SectionTitle("Кэш статей")
             Text(
                 text = "Статьи старше ${settings.cleanupDays} дн. удаляются, звёзды остаются.",

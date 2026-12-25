@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.db.ArticleCard
+import io.github.agaruppa.minisnews.refresh.RefreshScope
 
 /** Строка списка журнала: заголовок дня или карточка статьи. */
 private sealed interface JournalRow {
@@ -82,6 +83,7 @@ fun JournalScreen(
     // Сброс фильтра при удалении выбранного канала/папки: собирается, пока экран в композиции.
     state.selectionGuard.collectAsStateWithLifecycle()
     var scopeMenu by remember { mutableStateOf(false) }
+    var refreshMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { state.refreshOnOpen() }
 
@@ -128,8 +130,42 @@ fun JournalScreen(
                     IconButton(onClick = { state.markAllRead() }) {
                         Icon(Icons.Default.Done, contentDescription = "Прочитать всё")
                     }
-                    IconButton(onClick = { state.refreshAll() }, enabled = !refresh.running) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Обновить")
+                    Box {
+                        IconButton(onClick = { refreshMenu = true }, enabled = !refresh.running) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Обновить")
+                        }
+                        DropdownMenu(expanded = refreshMenu, onDismissRequest = { refreshMenu = false }) {
+                            val folderName = query.folderId?.let { id -> folders.firstOrNull { it.id == id }?.name }
+                            val feedName = query.feedId?.let { id ->
+                                feeds.firstOrNull { it.id == id }
+                                    ?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.url }
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Обновить всё") },
+                                onClick = {
+                                    refreshMenu = false
+                                    state.refreshScope(RefreshScope.All)
+                                },
+                            )
+                            if (folderName != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Обновить папку «$folderName»") },
+                                    onClick = {
+                                        refreshMenu = false
+                                        state.refreshScope(state.currentScope())
+                                    },
+                                )
+                            }
+                            if (feedName != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Обновить канал «$feedName»") },
+                                    onClick = {
+                                        refreshMenu = false
+                                        state.refreshScope(state.currentScope())
+                                    },
+                                )
+                            }
+                        }
                     }
                     IconButton(onClick = onOpenSearch) {
                         Icon(Icons.Default.Search, contentDescription = "Поиск")

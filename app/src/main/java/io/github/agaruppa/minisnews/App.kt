@@ -2,11 +2,13 @@ package io.github.agaruppa.minisnews
 
 import android.app.Application
 import io.github.agaruppa.minisnews.data.FeedRepository
+import io.github.agaruppa.minisnews.data.FullTextService
 import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.data.db.AppDatabase
 import io.github.agaruppa.minisnews.net.FeedDiscovery
 import io.github.agaruppa.minisnews.net.FeedFetcher
 import io.github.agaruppa.minisnews.net.HttpClient
+import io.github.agaruppa.minisnews.net.PageFetcher
 import io.github.agaruppa.minisnews.parse.FeedParser
 import io.github.agaruppa.minisnews.refresh.RefreshManager
 import io.github.agaruppa.minisnews.refresh.RefreshWorker
@@ -38,6 +40,10 @@ class App : Application() {
         private set
     lateinit var discovery: FeedDiscovery
         private set
+    lateinit var pageFetcher: PageFetcher
+        private set
+    lateinit var fullTextService: FullTextService
+        private set
     lateinit var refreshManager: RefreshManager
         private set
     lateinit var themeRepository: ThemeRepository
@@ -55,6 +61,8 @@ class App : Application() {
         fetcher = FeedFetcher(http)
         parser = FeedParser()
         discovery = FeedDiscovery(http)
+        pageFetcher = PageFetcher(http)
+        fullTextService = FullTextService(feedRepository, pageFetcher)
         refreshManager = RefreshManager(feedRepository, fetcher, parser)
         themeRepository = ThemeRepository(this, settings, LauncherThemeReader(this), appScope)
         themeRepository.start()

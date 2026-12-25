@@ -164,3 +164,9 @@ data class FeedUnread(
     val feedId: Long,
     val unread: Int,
 )
+
+/** Сколько статей канала приходится на один день — для счётчика суточной квоты (4.2). */
+data class FeedDayCount(
+    val feedId: Long,
+    val total: Int,
+)
