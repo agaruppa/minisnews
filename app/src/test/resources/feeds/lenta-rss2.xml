@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <language>ru</language>
+    <title>Lenta.ru : Новости</title>
+    <description>Новости, статьи, фотографии, видео. Семь дней в неделю, 24 часа в сутки.</description>
+    <link>https://lenta.ru</link>
+    <image>
+      <url>https://lenta.ru/images/small_logo.png</url>
+      <title>Lenta.ru</title>
+      <link>https://lenta.ru</link>
+      <width>134</width>
+      <height>22</height>
+    </image>
+    <atom:link rel="self" type="application/rss+xml" href="http://lenta.ru/rss/news"/>
+<item>
+  <guid>https://lenta.ru/news/2026/12/25/zvezda-nulevyh-na/</guid>
+  <author>Карина Черных</author>
+  <title>Внешность звезды нулевых на фото папарацци напугала фанатов</title>
+  <link>https://lenta.ru/news/2026/12/25/zvezda-nulevyh-na/</link>
+  <description>
+    <![CDATA[]]>
+  </description>
+  <pubDate>Fri, 25 Dec 2026 17:11:53 +0300</pubDate>
+  <enclosure url="https://icdn.lenta.ru/images/2026/12/25/12/20261225123627802/pic_e15499b872991dc4a362726c42c52808.jpg" type="image/jpeg" length="28368"/>
+  <category>Ценности</category>
+</item><item>
+  <guid>https://lenta.ru/news/2026/12/25/rost-shtrafa/</guid>
+  <author>Платон Щукин</author>
+  <title>Совет Федераций одобрил рост одного штрафа в пять раз</title>
+  <link>https://lenta.ru/news/2026/12/25/rost-shtrafa/</link>
+  <description>
+    <![CDATA[]]>
+  </description>
+  <pubDate>Fri, 25 Dec 2026 17:11:27 +0300</pubDate>
+  <enclosure url="https://icdn.lenta.ru/images/2026/12/25/17/20261225170648316/pic_bb06efb05e06dba330dd1afdd0507d8d.jpg" type="image/jpeg" length="33656"/>
+  <category>Экономика</category>
+</item><item>
+  <guid>https://lenta.ru/news/2026/12/25/zhurnalista-krasilschika-priznali-inoagentom/</guid>
+  <author>Олег Давыдов</author>
+  <title>Журналиста Красильщика признали иноагентом</title>
+  <link>https://lenta.ru/news/2026/12/25/zhurnalista-krasilschika-priznali-inoagentom/</link>
+  <description>
+    <![CDATA[]]>
+  </description>
+  <pubDate>Fri, 25 Dec 2026 17:07:00 +0300</pubDate>
+  <enclosure url="https://icdn.lenta.ru/images/2026/12/25/17/20261225170543161/pic_677c57517d7e24119e71ddc57a69eea7.jpg" type="image/jpeg" length="25559"/>
+  <category>Интернет и СМИ</category>
+</item><item>
+  <guid>https://lenta.ru/news/2026/12/25/stali-izvestny-strashnye-posledstviya-vzryva-na-predpriyatii-v-serbii/</guid>
+  <author>Виктория Кондратьева</author>
+  <title>Стали известны страшные последствия взрыва на предприятии в Сербии</title>
+  <link>https://lenta.ru/news/2026/12/25/stali-izvestny-strashnye-posledstviya-vzryva-na-predpriyatii-v-serbii/</link>
+  <description>
+    <![CDATA[]]>
+  </description>
+  <pubDate>Fri, 25 Dec 2026 17:06:37 +0300</pubDate>
+  <enclosure url="https://icdn.lenta.ru/images/2026/12/25/16/20261225165031707/pic_16a21b07085f6cb0e17824eb28f4502a.jpg" type="image/jpeg" length="35488"/>
+  <category>Мир</category>
+</item><item>
+  <guid>https://lenta.ru/news/2026/12/25/amerikanets-opisal-uvidennoe-v-aeroportu-rossii-frazoy-prodolzhaet-menya-udivlyat/</guid>
+  <author>Алина Черненко</author>
+  <title>Американец описал увиденное в аэропорту России фразой «продолжает меня удивлять»</title>
+  <link>https://lenta.ru/news/2026/12/25/amerikanets-opisal-uvidennoe-v-aeroportu-rossii-frazoy-prodolzhaet-menya-udivlyat/</link>
+  <description>
+    <![CDATA[]]>
+  </description>
+  <pubDate>Fri, 25 Dec 2026 17:02:58 +0300</pubDate>
+  <enclosure url="https://icdn.lenta.ru/images/2026/12/25/14/20261225143247774/pic_121ac33881117efac681349b77919921.jpg" type="image/jpeg" length="17799"/>
+  <category>Путешествия</category>
+</item><item>
+  <guid>https://lenta.ru/news/2026/12/25/rossiyane-brosilis-skupat-perenosnye-bani/</guid>
+  <author>Александра Качан</author>
+  <title>Россияне бросились скупать переносные бани</title>
+  <link>https://lenta.ru/news/2026/12/25/rossiyane-brosilis-skupat-perenosnye-bani/</link>
+  <description>
+    <![CDATA[]]>
+  </description>
+  <pubDate>Fri, 25 Dec 2026 17:01:42 +0300</pubDate>
+  <enclosure url="https://icdn.lenta.ru/images/2026/12/25/16/20261225161846078/pic_c27831ee1694bc769524005eab0daef8.jpg" type="image/jpeg" length="24874"/>
+  <category>Недвижимость</category>
+</item><item>
+  <guid>https://lenta.ru/news/2026/12/25/rossiya-i-armeniya-zapustyat-sputnik-v-2027-godu/</guid>
+  <author>Даниил Иринин</author>
+  <title>Россия и Армения запустят спутник в 2027 году</title>
+  <link>https://lenta.ru/news/2026/12/25/rossiya-i-armeniya-zapustyat-sputnik-v-2027-godu/</link>
+  <description>
+    <![CDATA[]]>
+  </description>
+  <pubDate>Fri, 25 Dec 2026 17:00:07 +0300</pubDate>
+  <enclosure url="https://icdn.lenta.ru/images/2026/12/25/15/20261225152620532/pic_7c19033b4821e49d773f7f0b5f9c530a.jpg" type="image/jpeg" length="16716"/>
+  <category>Наука и техника</category>
+</item><item>
+  <guid>https://lenta.ru/news/2026/12/25/v-shvetsii-raskryli-plan-putina-po-evrope/</guid>
+  <author>Виктория Кондратьева</author>
+  <title>В Швеции раскрыли план Путина по Европе</title>
+  <link>https://lenta.ru/news/2026/12/25/v-shvetsii-raskryli-plan-putina-po-evrope/</link>
+  <description>
+    <![CDATA[]]>
+  </description>
+  <pubDate>Fri, 25 Dec 2026 16:58:41 +0300</pubDate>
+  <enclosure url="https://icdn.lenta.ru/images/2026/12/25/16/20261225165550915/pic_78f409a585b14150f43bd3411a0b3101.jpg" type="image/jpeg" length="19771"/>
+  <category>Мир</category>
+</item>
+  </channel>
+</rss>

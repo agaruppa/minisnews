@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:wfw="http://wellformedweb.org/CommentAPI/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:sy="http://purl.org/rss/1.0/modules/syndication/" xmlns:slash="http://purl.org/rss/1.0/modules/slash/" version="2.0">
+	<channel>
+		<title>3DNews: </title>
+		<link>https://3dnews.ru/</link>
+		<description>3DNews: </description>
+		<language>ru</language>
+		<pubDate>Fri, 25 Dec 2026 17:11:36 +0300</pubDate>
+		<lastBuildDate>Fri, 25 Dec 2026 17:11:36 +0300</lastBuildDate>
+		<docs>https://3dnews.ru//rss</docs>
+		<generator>3DNews</generator>
+		<managingEditor>nivnikov@3dnews.ru (Денис Нивников)</managingEditor>
+		<webMaster>admin@3dnews.ru</webMaster>
+		<image>
+		<url>https://3dnews.ru/assets/images/logo.png</url>
+		</image>
+		<atom:link href="https://3dnews.ru//rss" rel="self" type="application/rss+xml" />
+		<item>
+			<title>Китай поручил местному ИИ проектировать свои чипы — чтобы сократить отставание от США</title>
+			<link>https://3dnews.ru/1153114/kitay-poruchil-mestnomu-ii-proektirovat-svoi-chipi-chtobi-sokratit-otstavanie-ot-ssha</link>
+			<guid>https://3dnews.ru/1153114/kitay-poruchil-mestnomu-ii-proektirovat-svoi-chipi-chtobi-sokratit-otstavanie-ot-ssha</guid>
+		<enclosure url="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/25/1153114/chip.jpg?no-transform" length="577309" type="image/jpeg" />
+			<description><![CDATA[<img align="left" hspace="10" src="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/25/1153114/chip.jpg?no-transform" border="0" width="120" />Китай решил привлечь искусственный интеллект к созданию собственных процессоров и ускорителей, чтобы быстрее догнать мировых лидеров полупроводниковой отрасли. Лаборатория MiniMax объединилась с четырьмя разработчиками китайского ПО для проектирования микросхем и подключила свою передовую модель M4 к инструментам EDA. ИИ уже помог испытать два типа программируемых чипов и взял на себя часть сложных инженерных задач.   Источник изображения: minimax.io]]></description>
+			<pubDate>Fri, 25 Dec 2026 14:29:00 +0300</pubDate>
+			<category> - разработка и производство электроники</category>
+		</item><item>
+			<title>Российские базовые станции 5G готовы к производству, но не к работе — препятствием стала криптография</title>
+			<link>https://3dnews.ru/1153110/rossiyskie-bazovie-stantsii-5g-gotovi-k-proizvodstvu-no-ne-k-rabote-prepyatstviem-stala-kriptografiya</link>
+			<guid>https://3dnews.ru/1153110/rossiyskie-bazovie-stantsii-5g-gotovi-k-proizvodstvu-no-ne-k-rabote-prepyatstviem-stala-kriptografiya</guid>
+		<enclosure url="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/25/1153110/zac-gudakov-24NVYCwg1E0-unsplash.jpg?no-transform" length="746388" type="image/jpeg" />
+			<description><![CDATA[<img align="left" hspace="10" src="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/25/1153110/zac-gudakov-24NVYCwg1E0-unsplash.jpg?no-transform" border="0" width="120" />Российские сети 5G в ближайшие годы должны получить отечественную аппаратную основу: серийное производство базовых станций пятого поколения планируют запустить уже в 2027 году. Однако до полноценного коммерческого использования нового оборудования предстоит решить ещё несколько вопросов &mdash; утвердить правила его применения и согласовать использование отечественной криптографии.   Источник изображения: Zac Gudakov/unsplash.com]]></description>
+			<pubDate>Fri, 25 Dec 2026 12:39:00 +0300</pubDate>
+			<category> - мобильные телефоны, смартфоны, сотовая связь, коммуникаторы, КПК</category>
+		</item><item>
+			<title>Разработчики Heroes of Might &amp; Magic: Olden Era раскрыли статистику игроков за 2026 год — предпочтения и достижения сообщества</title>
+			<link>https://3dnews.ru/1153103/razrabotchiki-heroes-of-might-magic-olden-era-raskrili-statistiku-igrokov-za-2026-god-predpochteniya-i-dostigeniya-soobshchestva</link>
+			<guid>https://3dnews.ru/1153103/razrabotchiki-heroes-of-might-magic-olden-era-raskrili-statistiku-igrokov-za-2026-god-predpochteniya-i-dostigeniya-soobshchestva</guid>
+		<enclosure url="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/25/1153103/0.jpg?no-transform" length="1028759" type="image/jpeg" />
+			<description><![CDATA[<img align="left" hspace="10" src="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/25/1153103/0.jpg?no-transform" border="0" width="120" />Уходящий год стал бурным для фэнтезийной тактической стратегии Heroes of Might &amp; Magic: Olden Era от кипрской студии с российскими корнями Unfrozen. Разработчики поделились статистикой игроков со старта раннего доступа.   Источник изображений: Unfrozen]]></description>
+			<pubDate>Fri, 25 Dec 2026 09:45:00 +0300</pubDate>
+			<category> - игры</category>
+		</item><item>
+			<title>Ремонт системы охлаждения МКС в открытом космосе не задался с самого начала — быстросъёмные соединения снять не удалось</title>
+			<link>https://3dnews.ru/1153098/remont-sistemi-ohlagdeniya-mks-v-otkritom-kosmose-ne-zadalsya-s-samogo-nachala-bistrosyomnie-soedineniya-snyat-ne-udalos</link>
+			<guid>https://3dnews.ru/1153098/remont-sistemi-ohlagdeniya-mks-v-otkritom-kosmose-ne-zadalsya-s-samogo-nachala-bistrosyomnie-soedineniya-snyat-ne-udalos</guid>
+		<enclosure url="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153098/blog-menon-useva-102-122426.jpg?no-transform" length="585543" type="image/jpeg" />
+			<description><![CDATA[<img align="left" hspace="10" src="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153098/blog-menon-useva-102-122426.jpg?no-transform" border="0" width="120" />Несколько часов назад пара астронавтов завершила более чем 6-часовй выход в открытый космос для ремонта системы охлаждения МКС. Один из двух контуров системы перестал работать в этот понедельник, и NASA приняло решение внепланово отправить людей в открытый космос для замены насосного модуля системы. Цели выхода достигнуты не были &mdash; все кабели от неисправного модуля отсоединить не удалось.   Астронавты NASA Аннил Менон (Anil Menon) и канадский астронавт Джошуа Катрик (Joshua Kutryk) завершили первый выход в открытый космос в 21:42 по московскому времени, проведя там 6 ч 20 мин. Их задачей было подготовить к замене неисправный насосный модуль одного из двух внешних контуров охлаждения станции. Модуль весит около 354 кг. Его необходимо обесточить &mdash; снять кабели питания, а также отсоединить от него шланги для циркуляции хладагента &mdash; аммиака под давлением. После демонтажа кабелей демонтируется модуль целиком и меняется на такой же исправный.]]></description>
+			<pubDate>Fri, 25 Dec 2026 00:34:00 +0300</pubDate>
+			<category> - космос</category>
+		</item><item>
+			<title>MacBook Pro вместо датацентра — локальные модели теперь отстают от флагманских менее чем на год</title>
+			<link>https://3dnews.ru/1153092/macbook-pro-vmesto-datatsentra-lokalnie-modeli-teper-otstayut-ot-flagmanskih-menee-chem-na-god</link>
+			<guid>https://3dnews.ru/1153092/macbook-pro-vmesto-datatsentra-lokalnie-modeli-teper-otstayut-ot-flagmanskih-menee-chem-na-god</guid>
+		<enclosure url="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153092/AI_laptop_1500x1000.jpg?no-transform" length="412799" type="image/jpeg" />
+			<description><![CDATA[<img align="left" hspace="10" src="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153092/AI_laptop_1500x1000.jpg?no-transform" border="0" width="120" />Развитие нейросетей с открытыми весами позволяет запускать на ноутбуках ИИ-модели, сопоставимые по возможностям с недавними флагманскими облачными решениями. По оценке исследователей Epoch AI, среднее отставание таких моделей с начала 2024 года составило 11,2 месяца.   Источник изображения: seagul/Pixabay]]></description>
+			<pubDate>Thu, 24 Dec 2026 23:12:00 +0300</pubDate>
+			<category> - Искусственный интеллект, машинное обучение, нейросети</category>
+		</item><item>
+			<title>Россиянам придётся платить налог даже на таможенную пошлину — зарубежные покупки станут ещё дороже</title>
+			<link>https://3dnews.ru/1153091/rossiyanam-pridyotsya-platit-nalog-dage-na-tamogennuyu-poshlinu-zarubegnie-pokupki-podorogayut-srazu-na-28-</link>
+			<guid>https://3dnews.ru/1153091/rossiyanam-pridyotsya-platit-nalog-dage-na-tamogennuyu-poshlinu-zarubegnie-pokupki-podorogayut-srazu-na-28-</guid>
+		<enclosure url="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153091/boxes.jpg?no-transform" length="494446" type="image/jpeg" />
+			<description><![CDATA[<img align="left" hspace="10" src="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153091/boxes.jpg?no-transform" border="0" width="120" />С начала 2027 года при заказе товаров в зарубежных интернет-магазинах на сумму свыше &euro;200 россияне будут платить НДС не только с цены самого товара, но и с суммы таможенной пошлины. Новые правила предусматривает федеральный закон № 363-ФЗ, который также вводит 22-процентный НДС даже для покупок дешевле беспошлинного порога.   Источник изображения: Unsplash]]></description>
+			<pubDate>Thu, 24 Dec 2026 22:54:00 +0300</pubDate>
+			<category> - комментарии последних событий</category>
+		</item><item>
+			<title>Санкции США обернулись избытком ускорителей Nvidia — теперь под угрозой многомиллиардные кредиты</title>
+			<link>https://3dnews.ru/1153089/sanktsii-ssha-obernulis-izbitkom-uskoriteley-nvidia-teper-pod-ugrozoy-mnogomilliardnie-krediti</link>
+			<guid>https://3dnews.ru/1153089/sanktsii-ssha-obernulis-izbitkom-uskoriteley-nvidia-teper-pod-ugrozoy-mnogomilliardnie-krediti</guid>
+		<enclosure url="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153089/NVIDIA_GB200_NVL72_1440x810.jpg?no-transform" length="131617" type="image/jpeg" />
+			<description><![CDATA[<img align="left" hspace="10" src="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153089/NVIDIA_GB200_NVL72_1440x810.jpg?no-transform" border="0" width="120" />Ужесточение экспортных ограничений США привело к избытку графических процессоров Nvidia на вторичном рынке. Ситуация может создать дополнительные риски для инвесторов и кредиторов, поскольку ИИ-ускорители используются в качестве обеспечения многомиллиардных займов.   Источник изображения: Nvidia]]></description>
+			<pubDate>Thu, 24 Dec 2026 22:39:00 +0300</pubDate>
+			<category> - рынок IT</category>
+		</item><item>
+			<title>ФСБ заинтересовалась идеей контроля видеоигр в России, потому что индустрия «перестала быть исключительно развлекательной сферой»</title>
+			<link>https://3dnews.ru/1153095/fsb-zainteresovalas-ideey-kontrolya-videoigr-v-rossii-potomu-chto-industriya-perestala-bit-isklyuchitelno-razvlekatelnoy-sferoy</link>
+			<guid>https://3dnews.ru/1153095/fsb-zainteresovalas-ideey-kontrolya-videoigr-v-rossii-potomu-chto-industriya-perestala-bit-isklyuchitelno-razvlekatelnoy-sferoy</guid>
+		<enclosure url="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153095/0.jpg?no-transform" length="1016709" type="image/jpeg" />
+			<description><![CDATA[<img align="left" hspace="10" src="https://cdn.3dnews.ru/assets/external/illustrations/2026/12/24/1153095/0.jpg?no-transform" border="0" width="120" />Государственное регулирование видеоигровой индустрии в России всё ближе. Идею контроля отрасли на высшем уровне поддержали члены Общественного совета при Федеральной службе безопасности (ФСБ) РФ.   Источник изображения: &laquo;Леста Игры&raquo;]]></description>
+			<pubDate>Thu, 24 Dec 2026 22:27:00 +0300</pubDate>
+			<category> - игры</category>
+		</item>
+	</channel>
+</rss>

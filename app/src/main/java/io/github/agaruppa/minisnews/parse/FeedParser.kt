@@ -1,0 +1,378 @@
+package io.github.agaruppa.minisnews.parse
+
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
+import java.io.StringReader
+import java.net.URI
+
+/**
+ * Толерантный разбор лент RSS 2.0 / Atom 1.0 / RDF (RSS 1.0) на XmlPullParser (4.1).
+ *
+ * Что терпим:
+ * - битый XML: невалидные символы, одиночные `&`, HTML-сущности (`&nbsp;`, `&mdash;`),
+ *   DOCTYPE, BOM, отсутствие XML-декларации. Два прохода: мягкая чистка → жёсткая;
+ * - кодировки: BOM, XML-декларация, charset из Content-Type (см. [FeedCharsets]);
+ * - даты: RFC 822/1123 и ISO 8601 (см. [DateParser]);
+ * - относительные ссылки: разрешаются от адреса ленты;
+ * - картинки: enclosure, media:content/media:thumbnail, первая `<img>` в тексте;
+ * - `content:encoded` (полный текст), `dc:creator` (автор).
+ *
+ * Не разобрали — [FeedParseException]; вызывающий пишет текст в `feeds.error`, обновление
+ * остальных каналов продолжается.
+ */
+class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParser() }) {
+
+    fun parse(bytes: ByteArray, charsetHint: String? = null, baseUrl: String? = null): ParsedFeed {
+        val charset = FeedCharsets.detect(bytes, charsetHint)
+        val text = String(bytes, charset)
+        var firstError: Throwable? = null
+        for (aggressive in listOf(false, true)) {
+            val cleaned = XmlSanitizer.sanitize(text, aggressive)
+            try {
+                return parseText(cleaned, baseUrl)
+            } catch (t: Throwable) {
+                if (firstError == null) firstError = t
+            }
+        }
+        throw FeedParseException(
+            "Не удалось разобрать ленту: ${firstError?.message ?: "неизвестная ошибка"}",
+            firstError,
+        )
+    }
+
+    /** Разбор уже очищенного текста. */
+    internal fun parseText(xml: String, baseUrl: String?): ParsedFeed {
+        val parser = newParser()
+        parser.setInput(StringReader(xml))
+        var format = FeedFormat.UNKNOWN
+        var feedTitle: String? = null
+        var feedSiteUrl: String? = null
+        val items = ArrayList<ParsedItem>()
+        var item: ItemBuilder? = null
+
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG) {
+                val raw = parser.name?.lowercase().orEmpty()
+                val local = raw.substringAfterLast(':')
+                if (format == FeedFormat.UNKNOWN && raw.isNotEmpty()) {
+                    format = when (local) {
+                        "rss" -> FeedFormat.RSS2
+                        "feed" -> FeedFormat.ATOM
+                        "rdf" -> FeedFormat.RDF
+                        else -> FeedFormat.UNKNOWN
+                    }
+                }
+                if (local == "item" || local == "entry") {
+                    item = ItemBuilder(baseUrl)
+                } else if (item != null) {
+                    readItemField(parser, raw, local, item)
+                } else {
+                    when (raw) {
+                        "title" -> if (feedTitle == null) feedTitle = Text.clean(readText(parser))
+                        "link" -> feedSiteUrl = feedSiteUrl ?: readLink(parser, baseUrl, null)
+                        "link:atom" -> readLink(parser, baseUrl, null)
+                        "image", "logo", "icon", "textinput", "cloud", "skipdays", "skiphours",
+                        "generator", "managingeditor", "webmaster", "language", "copyright",
+                        "docs", "ttl", "description", "subtitle", "rights", "id", "updated",
+                        "lastbuilddate", "pubdate", "date", "author", "name", "uri", "email" ->
+                            skip(parser)
+                        else -> skip(parser)
+                    }
+                }
+            } else if (event == XmlPullParser.END_TAG) {
+                val local = parser.name?.lowercase()?.substringAfterLast(':').orEmpty()
+                if (local == "item" || local == "entry") {
+                    item?.let { items.add(it.build()) }
+                    item = null
+                }
+            }
+            event = parser.next()
+        }
+
+        if (format == FeedFormat.UNKNOWN && items.isEmpty()) {
+            throw FeedParseException("Документ не похож на ленту RSS/Atom/RDF")
+        }
+        return ParsedFeed(format, feedTitle, feedSiteUrl, items)
+    }
+
+    private fun readItemField(parser: XmlPullParser, raw: String, local: String, item: ItemBuilder) {
+        when (raw) {
+            "title" -> if (item.title == null) item.title = Text.clean(readText(parser)) else skip(parser)
+            "link" -> {
+                // читаем всегда: внутри может быть rel=enclosure с картинкой
+                val link = readLink(parser, item.base, item)
+                if (item.url == null && link != null) item.url = link
+            }
+            "guid", "id" -> {
+                val v = readText(parser).trim()
+                if (v.isNotEmpty() && item.guid == null) item.guid = v
+            }
+            "pubdate", "published", "updated", "issued", "created", "date",
+            "dc:date", "dcterms:issued", "dcterms:modified", "lastbuilddate" -> {
+                val raw0 = readText(parser)
+                if (item.publishedAt == null) item.publishedAt = DateParser.parse(raw0)
+            }
+            "description", "summary" -> {
+                val v = readText(parser).trim()
+                if (v.isNotEmpty() && item.summary == null) item.summary = v
+            }
+            "content:encoded" -> {
+                val v = readText(parser).trim()
+                if (v.isNotEmpty()) item.content = v
+            }
+            "content" -> {
+                // Atom <content src=...> или вложенный XHTML
+                val src = parser.getAttributeValue(null, "src")
+                if (!src.isNullOrBlank()) {
+                    item.imageUrl = item.imageUrl ?: item.resolve(src)
+                    skip(parser)
+                } else {
+                    val v = readText(parser).trim()
+                    if (v.isNotEmpty()) item.content = v
+                }
+            }
+            "media:content", "media:thumbnail", "media:group" -> {
+                val url = parser.getAttributeValue(null, "url")
+                val type = parser.getAttributeValue(null, "type")
+                val medium = parser.getAttributeValue(null, "medium")
+                if (!url.isNullOrBlank() && (medium == "image" || type == null || type.startsWith("image"))) {
+                    item.imageUrl = item.imageUrl ?: item.resolve(url)
+                }
+                if (raw == "media:group") skip(parser) else skip(parser)
+            }
+            "enclosure" -> {
+                val url = parser.getAttributeValue(null, "url")
+                val type = parser.getAttributeValue(null, "type")
+                if (!url.isNullOrBlank() && (type == null || type.startsWith("image"))) {
+                    item.imageUrl = item.imageUrl ?: item.resolve(url)
+                }
+                skip(parser)
+            }
+            "dc:creator", "author", "creator" -> {
+                val v = readAuthor(parser)
+                if (v.isNotEmpty() && item.author == null) item.author = v
+            }
+            "itunes:image", "image" -> {
+                val href = parser.getAttributeValue(null, "href") ?: parser.getAttributeValue(null, "url")
+                if (!href.isNullOrBlank()) item.imageUrl = item.imageUrl ?: item.resolve(href)
+                skip(parser)
+            }
+            else -> when (local) {
+                "creator", "author" -> {
+                    val v = readAuthor(parser)
+                    if (v.isNotEmpty() && item.author == null) item.author = v
+                }
+                "thumbnail" -> {
+                    val url = parser.getAttributeValue(null, "url")
+                    if (!url.isNullOrBlank()) item.imageUrl = item.imageUrl ?: item.resolve(url)
+                    skip(parser)
+                }
+                "enclosure" -> {
+                    val url = parser.getAttributeValue(null, "url")
+                    val type = parser.getAttributeValue(null, "type")
+                    if (!url.isNullOrBlank() && (type == null || type.startsWith("image"))) {
+                        item.imageUrl = item.imageUrl ?: item.resolve(url)
+                    }
+                    skip(parser)
+                }
+                else -> skip(parser)
+            }
+        }
+    }
+
+    /** `<link href=.../>` (Atom) или `<link>url</link>` (RSS/RDF). */
+    private fun readLink(parser: XmlPullParser, base: String?, item: ItemBuilder?): String? {
+        val href = parser.getAttributeValue(null, "href")
+        val rel = parser.getAttributeValue(null, "rel")?.lowercase()
+        val type = parser.getAttributeValue(null, "type")
+        if (href != null) {
+            skip(parser)
+            val resolved = Urls.resolve(base, href) ?: return null
+            if (item == null) {
+                return if (rel == null || rel == "alternate") resolved else null
+            }
+            return when {
+                rel == null || rel == "alternate" -> if (item.url == null) resolved else null
+                rel == "enclosure" && type != null && type.startsWith("image") -> {
+                    if (item.imageUrl == null) item.imageUrl = resolved
+                    null
+                }
+                else -> null
+            }
+        }
+        val text = readText(parser).trim()
+        if (text.isEmpty()) return null
+        return Urls.resolve(base, text)
+    }
+
+    private fun readAuthor(parser: XmlPullParser): String {
+        // Atom: <author><name>Иван</name><uri>…</uri></author>; RSS: <author>mail (Имя)</author>
+        val attrName = parser.getAttributeValue(null, "name")
+        val all = StringBuilder()
+        val name = StringBuilder()
+        var depth = 1
+        var nameDepth = -1
+        while (depth > 0) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> {
+                    depth++
+                    if (nameDepth < 0 && parser.name?.lowercase()?.substringAfterLast(':') == "name") {
+                        nameDepth = depth
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (depth == nameDepth) nameDepth = -1
+                    depth--
+                }
+                XmlPullParser.TEXT, XmlPullParser.CDSECT -> {
+                    val t = parser.text ?: ""
+                    if (nameDepth > 0 && depth == nameDepth) name.append(t) else if (nameDepth < 0) all.append(t)
+                }
+                XmlPullParser.END_DOCUMENT -> depth = 0
+                else -> {}
+            }
+        }
+        return Text.clean(name.toString())
+            .ifEmpty { Text.clean(all.toString()) }
+            .ifEmpty { attrName ?: "" }
+    }
+
+    /** Читает текст элемента (включая CDATA и текст вложенных тегов) до его END_TAG. */
+    private fun readText(parser: XmlPullParser): String {
+        val sb = StringBuilder()
+        var depth = 1
+        while (depth > 0) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> depth++
+                XmlPullParser.END_TAG -> depth--
+                XmlPullParser.TEXT, XmlPullParser.CDSECT -> if (depth >= 1) sb.append(parser.text ?: "")
+                XmlPullParser.END_DOCUMENT -> return sb.toString()
+                else -> {}
+            }
+        }
+        return sb.toString()
+    }
+
+    /** Пропускает элемент целиком (со вложенными). */
+    private fun skip(parser: XmlPullParser) {
+        var depth = 1
+        while (depth > 0) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> depth++
+                XmlPullParser.END_TAG -> depth--
+                XmlPullParser.END_DOCUMENT -> return
+                else -> {}
+            }
+        }
+    }
+
+    private class ItemBuilder(val base: String?) {
+        var guid: String? = null
+        var url: String? = null
+        var title: String? = null
+        var author: String? = null
+        var publishedAt: Long? = null
+        var summary: String? = null
+        var content: String? = null
+        var imageUrl: String? = null
+
+        fun resolve(href: String?): String? = Urls.resolve(base, href)
+
+        fun build(): ParsedItem {
+            val cleanTitle = title?.let { Text.clean(it) }?.takeIf { it.isNotEmpty() }
+            val link = url ?: Urls.resolve(base, guid)
+            val html = content?.takeIf { it.isNotBlank() }
+            val image = imageUrl
+                ?: Text.firstImage(html ?: summary)?.let { Urls.resolve(base, it) }
+            return ParsedItem(
+                guid = guid ?: link ?: cleanTitle,
+                url = link,
+                title = cleanTitle,
+                author = author?.let { Text.clean(it) }?.takeIf { it.isNotEmpty() },
+                publishedAt = publishedAt,
+                summary = summary?.let { Text.toPlain(it, maxLength = 600) }?.takeIf { it.isNotEmpty() },
+                contentHtml = html,
+                imageUrl = image,
+            )
+        }
+    }
+}
+
+/** Разрешение относительных ссылок от адреса ленты. */
+object Urls {
+    fun resolve(base: String?, href: String?): String? {
+        if (href.isNullOrBlank()) return null
+        val h = href.trim().replace("\n", "").replace("\r", "")
+        if (h.startsWith("data:")) return null
+        if (h.startsWith("http://", true) || h.startsWith("https://", true)) return h
+        if (base.isNullOrBlank()) return if (h.startsWith("//")) "https:$h" else h
+        if (h.startsWith("//")) {
+            val scheme = base.substringBefore("://", "https")
+            return "$scheme:$h"
+        }
+        return try {
+            val baseUri = URI(base.trim())
+            if (!baseUri.isAbsolute) return h
+            val resolved = baseUri.resolve(h)
+            resolved.toString()
+        } catch (_: Throwable) {
+            val root = base.substringBefore("://").let { scheme ->
+                val rest = base.substringAfter("://")
+                val host = rest.substringBefore('/')
+                "$scheme://$host"
+            }
+            if (h.startsWith("/")) root + h else base.substringBeforeLast('/') + "/" + h
+        }
+    }
+}
+
+/** Текстовые утилиты: сущности, теги, первая картинка. */
+object Text {
+
+    private val TAGS = Regex("""<[^>]*>""")
+    private val SPACES = Regex("""\s+""")
+    private val IMG_SRC = Regex("""<img[^>]+src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+    private val ENTITIES = mapOf(
+        "nbsp" to " ", "mdash" to "—", "ndash" to "–", "laquo" to "«", "raquo" to "»",
+        "hellip" to "…", "copy" to "©", "reg" to "®", "trade" to "™", "rsquo" to "’",
+        "lsquo" to "‘", "ldquo" to "“", "rdquo" to "”", "bull" to "•", "middot" to "·",
+        "deg" to "°", "euro" to "€", "pound" to "£", "times" to "×", "minus" to "−",
+        "quot" to "\"", "apos" to "'", "lt" to "<", "gt" to ">", "amp" to "&",
+        "thinsp" to " ", "ensp" to " ", "emsp" to " ", "shy" to "",
+    )
+
+    private val NAMED = Regex("""&([A-Za-z][A-Za-z0-9]{1,31});""")
+
+    /** HTML-сущности → символы (XML-парсер уже развернул &amp; и т.п. один раз). */
+    fun unescapeHtml(s: String): String = NAMED.replace(s) { m ->
+        ENTITIES[m.groupValues[1].lowercase()] ?: m.value
+    }
+
+    /** Значение известной HTML-сущности по имени (без & и ;), null — если такой нет. */
+    fun entityOrNull(name: String): String? = ENTITIES[name.lowercase()]
+
+    /** Заголовок/автор: без тегов, без сущностей, без переводов строк. */
+    fun clean(s: String?): String {
+        if (s.isNullOrBlank()) return ""
+        val noTags = TAGS.replace(s, " ")
+        return SPACES.replace(unescapeHtml(noTags), " ").trim()
+    }
+
+    /** Описание: без тегов, схлопнутые пробелы, обрезано до maxLength. */
+    fun toPlain(s: String?, maxLength: Int = 600): String {
+        val plain = clean(s)
+        if (plain.length <= maxLength) return plain
+        return plain.take(maxLength).trimEnd() + "…"
+    }
+
+    /** Первая картинка из HTML (src, затем data-src). */
+    fun firstImage(html: String?): String? {
+        if (html.isNullOrBlank()) return null
+        IMG_SRC.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        Regex("""<img[^>]+data-src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        return null
+    }
+}

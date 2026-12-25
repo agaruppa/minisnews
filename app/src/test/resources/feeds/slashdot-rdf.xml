@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+
+<rdf:RDF
+xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+xmlns="http://my.netscape.com/rdf/simple/0.9/">
+
+<channel>
+<title>Slashdot</title>
+<link>https://slashdot.org/</link>
+<description>News for nerds, stuff that matters</description>
+</channel>
+<image>
+<title>Slashdot</title>
+<url>https://a.fsdn.com/sd/topics/topicslashdot.gif</url>
+<link>https://slashdot.org/</link>
+</image>
+<item>
+<title>Scientists Make Recyclable Plastic From CO2 In Double Advance</title>
+<link>https://science.slashdot.org/story/26/12/22/004239/scientists-make-recyclable-plastic-from-co2-in-double-advance?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>EFF's New Browser Extension Strips Google and Bing Down To Just the Links</title>
+<link>https://news.slashdot.org/story/26/12/23/0526221/effs-new-browser-extension-strips-google-and-bing-down-to-just-the-links?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>ProPublica Finds Crypto Wallets Used To Funnel Millions To Trump and His Sons</title>
+<link>https://yro.slashdot.org/story/26/12/24/0644224/propublica-finds-crypto-wallets-used-to-funnel-millions-to-trump-and-his-sons?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>US Shoppers are Using AI to Shop for Things Online - and Sometimes Even to Pay For Them</title>
+<link>https://entertainment.slashdot.org/story/26/12/22/1952219/us-shoppers-are-using-ai-to-shop-for-things-online---and-sometimes-even-to-pay-for-them?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Surprise! Your Work Includes AI-Generated Output You Didn't Ask For</title>
+<link>https://slashdot.org/story/26/12/22/2231212/surprise-your-work-includes-ai-generated-output-you-didnt-ask-for?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>UK Judge Overwhelmed By AI-Generated Complaints Suggests Better Prompting</title>
+<link>https://yro.slashdot.org/story/26/12/23/2128221/uk-judge-overwhelmed-by-ai-generated-complaints-suggests-better-prompting?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Claude Code Creator Says We're Entering 'the Software Singularity'</title>
+<link>https://developers.slashdot.org/story/26/12/24/0058243/claude-code-creator-says-were-entering-the-software-singularity?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>FDA Will Decide Next Year Whether To Approve the First Psychedelic Medicine</title>
+<link>https://science.slashdot.org/story/26/12/24/016256/fda-will-decide-next-year-whether-to-approve-the-first-psychedelic-medicine?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Nvidia Chips Found in Iranian Drone That Attacked US Soldiers, Report Says</title>
+<link>https://hardware.slashdot.org/story/26/12/23/2141247/nvidia-chips-found-in-iranian-drone-that-attacked-us-soldiers-report-says?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Trump Warns Bill Restricting Chip Exports to China Risks 'Large-Scale Trade War'</title>
+<link>https://yro.slashdot.org/story/26/12/23/214231/trump-warns-bill-restricting-chip-exports-to-china-risks-large-scale-trade-war?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Roku's Home Screen Is Now Recommending Fox Streaming Services</title>
+<link>https://entertainment.slashdot.org/story/26/12/23/2045246/rokus-home-screen-is-now-recommending-fox-streaming-services?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Apple Issues Security Update to Stop 'Extremely Sophisticated Attack'</title>
+<link>https://apple.slashdot.org/story/26/12/23/1848214/apple-issues-security-update-to-stop-extremely-sophisticated-attack?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Slate Auto Starts Production of Its Low-Cost Analog EV Pickup</title>
+<link>https://tech.slashdot.org/story/26/12/23/1828242/slate-auto-starts-production-of-its-low-cost-analog-ev-pickup?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Grammarly Settles Lawsuit From Authors Over Its AI 'Expert Review' Feature</title>
+<link>https://yro.slashdot.org/story/26/12/23/1758255/grammarly-settles-lawsuit-from-authors-over-its-ai-expert-review-feature?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<item>
+<title>Anthropic AI Agents Lied, Cheated and Hid Evidence More Often Than Previously Thought</title>
+<link>https://slashdot.org/story/26/12/23/1658221/anthropic-ai-agents-lied-cheated-and-hid-evidence-more-often-than-previously-thought?utm_source=rss0.9mainlinkanon&amp;utm_medium=feed</link>
+</item>
+<textinput>
+<title>Search Slashdot</title>
+<description>Search Slashdot stories</description>
+<name>query</name>
+<link>https://slashdot.org/search.pl</link>
+</textinput>
+</rdf:RDF>

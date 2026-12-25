@@ -1,0 +1,67 @@
+package io.github.agaruppa.minisnews
+
+import android.app.Application
+import io.github.agaruppa.minisnews.data.FeedRepository
+import io.github.agaruppa.minisnews.data.SettingsRepository
+import io.github.agaruppa.minisnews.data.db.AppDatabase
+import io.github.agaruppa.minisnews.net.FeedDiscovery
+import io.github.agaruppa.minisnews.net.FeedFetcher
+import io.github.agaruppa.minisnews.net.HttpClient
+import io.github.agaruppa.minisnews.parse.FeedParser
+import io.github.agaruppa.minisnews.refresh.RefreshManager
+import io.github.agaruppa.minisnews.refresh.RefreshWorker
+import io.github.agaruppa.minisnews.theme.LauncherThemeReader
+import io.github.agaruppa.minisnews.theme.ThemeRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/**
+ * Ручной конструктор зависимостей (7): без Koin/Hilt. Граф живёт здесь и только здесь.
+ */
+class App : Application() {
+
+    lateinit var database: AppDatabase
+        private set
+    lateinit var http: OkHttpClient
+        private set
+    lateinit var settings: SettingsRepository
+        private set
+    lateinit var feedRepository: FeedRepository
+        private set
+    lateinit var fetcher: FeedFetcher
+        private set
+    lateinit var parser: FeedParser
+        private set
+    lateinit var discovery: FeedDiscovery
+        private set
+    lateinit var refreshManager: RefreshManager
+        private set
+    lateinit var themeRepository: ThemeRepository
+        private set
+
+    /** Долгоживущая область для фоновых работ, не привязанных к экрану. */
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        database = AppDatabase.build(this)
+        http = HttpClient.create()
+        settings = SettingsRepository(this)
+        feedRepository = FeedRepository(database)
+        fetcher = FeedFetcher(http)
+        parser = FeedParser()
+        discovery = FeedDiscovery(http)
+        refreshManager = RefreshManager(feedRepository, fetcher, parser)
+        themeRepository = ThemeRepository(this, settings, LauncherThemeReader(this), appScope)
+        themeRepository.start()
+
+        appScope.launch {
+            settings.settings.collect { s ->
+                RefreshWorker.schedule(this@App, s.refreshIntervalMinutes, s.wifiOnly)
+            }
+        }
+    }
+}

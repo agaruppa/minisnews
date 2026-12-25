@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>Хакер</title>
+	<atom:link href="https://xakep.ru/feed/" rel="self" type="application/rss+xml" />
+	<link>https://xakep.ru</link>
+	<description>Безопасность, разработка, DevOps</description>
+	<lastBuildDate>Fri, 25 Dec 2026 09:11:03 +0000</lastBuildDate>
+	<language>ru-RU</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	<generator>https://wordpress.org/?v=6.8.6</generator>
+
+<image>
+	<url>https://xakep.ru/wp-content/uploads/2017/06/xakep-favicon-93x93.png</url>
+	<title>Хакер</title>
+	<link>https://xakep.ru</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+	<item>
+		<title>Nоборотень. Вскрываем поддельный Redmi Note 11 Pro+ 5G</title>
+		<link>https://xakep.ru/2026/12/25/redmi5g/</link>
+					<comments>https://xakep.ru/2026/12/25/redmi5g/#respond</comments>
+		
+		<dc:creator><![CDATA[niktoniktovich]]></dc:creator>
+		<pubDate>Fri, 25 Dec 2026 13:30:00 +0000</pubDate>
+				<category><![CDATA[Взлом]]></category>
+		<category><![CDATA[Выбор редактора]]></category>
+		<category><![CDATA[Статьи]]></category>
+		<guid isPermaLink="false">https://xakep.ru/?p=588779</guid>
+
+					<description><![CDATA[Иногда благие намерения оборачиваются настоящими приключениями. Вот, например, пожилому человеку с плохим зрением выдают современный смартфон как техническое средство реабилитации. Идея отличная — такой гаджет и правда может стать палочкой-выручалочкой, если его правильно настроить.]]></description>
+		
+					<wfw:commentRss>https://xakep.ru/2026/12/25/redmi5g/feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+		<enclosure url="https://xakep.ru/wp-content/uploads/2026/12/redmi5g.jpg" length="0" type="image/jpeg"/>	</item><item>
+		<title>Apple патчит 0-day-уязвимость, уже применявшуюся в атаках</title>
+		<link>https://xakep.ru/2026/12/25/cve-2026-145459/</link>
+					<comments>https://xakep.ru/2026/12/25/cve-2026-145459/#respond</comments>
+		
+		<dc:creator><![CDATA[Мария Нефёдова]]></dc:creator>
+		<pubDate>Fri, 25 Dec 2026 12:30:43 +0000</pubDate>
+				<category><![CDATA[Новости]]></category>
+		<category><![CDATA[Apple]]></category>
+		<category><![CDATA[iOS]]></category>
+		<category><![CDATA[iPhone]]></category>
+		<category><![CDATA[Взлом]]></category>
+		<category><![CDATA[Кибератаки]]></category>
+		<category><![CDATA[Патчи]]></category>
+		<category><![CDATA[Уязвимости]]></category>
+		<guid isPermaLink="false">https://xakep.ru/?p=588762</guid>
+
+					<description><![CDATA[Разработчики Apple выпустили обновления iOS и iPadOS 27.3.1, в которых устранили три уязвимости. Одна из них позволяла выполнять произвольный код на iPhone и iPad и, по данным компании, уже могла использоваться в целевых атаках.]]></description>
+		
+					<wfw:commentRss>https://xakep.ru/2026/12/25/cve-2026-145459/feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+		<enclosure url="https://xakep.ru/wp-content/uploads/2026/12/588762/iOS0day.jpg" length="0" type="image/jpeg"/>	</item><item>
+		<title>В Германии подростка подозревают в создании даркнет-маркетплейса с помощью ИИ</title>
+		<link>https://xakep.ru/2026/12/25/prime-market/</link>
+					<comments>https://xakep.ru/2026/12/25/prime-market/#respond</comments>
+		
+		<dc:creator><![CDATA[Мария Нефёдова]]></dc:creator>
+		<pubDate>Fri, 25 Dec 2026 10:30:15 +0000</pubDate>
+				<category><![CDATA[Новости]]></category>
+		<category><![CDATA[Prime Market]]></category>
+		<category><![CDATA[Германия]]></category>
+		<category><![CDATA[Даркнет]]></category>
+		<category><![CDATA[Наркотики]]></category>
+		<guid isPermaLink="false">https://xakep.ru/?p=588759</guid>
+
+					<description><![CDATA[Немецкие правоохранители установили личность предполагаемого администратора даркнет-маркетплейса Prime Market, специализировавшегося на продаже наркотиков. По данным следствия, площадку создал подросток, который активно использовал ИИ-агентов при разработке сайта.]]></description>
+		
+					<wfw:commentRss>https://xakep.ru/2026/12/25/prime-market/feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+		<enclosure url="https://xakep.ru/wp-content/uploads/2026/12/588759/PrimeMarket.jpg" length="0" type="image/jpeg"/>	</item><item>
+		<title>«Пентест WEB»: от разведки до эксплуатации веб-уязвимостей</title>
+		<link>https://xakep.ru/2026/12/25/pentest-web-2/</link>
+					<comments>https://xakep.ru/2026/12/25/pentest-web-2/#respond</comments>
+		
+		<dc:creator><![CDATA[Журнал «Хакер»]]></dc:creator>
+		<pubDate>Fri, 25 Dec 2026 09:30:02 +0000</pubDate>
+				<category><![CDATA[Новости]]></category>
+		<category><![CDATA[Анонс]]></category>
+		<category><![CDATA[Образование]]></category>
+		<category><![CDATA[Онлайн-курсы]]></category>
+		<category><![CDATA[Пентест WEB]]></category>
+		<guid isPermaLink="false">https://xakep.ru/?p=588635</guid>
+
+					<description><![CDATA[Для всех, кто хочет самостоятельно освоить веб-пентест, «Хакер» и лаборатория «Хаксет» собрали готовую обучающую программу, которая объединяет теорию и практику. В состав курса «Пентест WEB» входят 11 подробных статей, видеоуроки и практические лаборатории. Никаких занятий по расписанию, преподавателей и дедлайнов: все материалы доступны сразу, а темп обучения определяешь ты сам.]]></description>
+		
+					<wfw:commentRss>https://xakep.ru/2026/12/25/pentest-web-2/feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+		<enclosure url="https://xakep.ru/wp-content/uploads/2026/12/588635/pentest_web.jpg" length="0" type="image/jpeg"/>	</item><item>
+		<title>В Microsoft предупредили о неисправленной уязвимости в Windows SMB</title>
+		<link>https://xakep.ru/2026/12/25/cve-2026-126983/</link>
+					<comments>https://xakep.ru/2026/12/25/cve-2026-126983/#respond</comments>
+		
+		<dc:creator><![CDATA[Мария Нефёдова]]></dc:creator>
+		<pubDate>Fri, 25 Dec 2026 08:30:49 +0000</pubDate>
+				<category><![CDATA[Новости]]></category>
+		<category><![CDATA[Microsoft]]></category>
+		<category><![CDATA[SMB]]></category>
+		<category><![CDATA[Windows]]></category>
+		<category><![CDATA[Уязвимости]]></category>
+		<guid isPermaLink="false">https://xakep.ru/?p=588757</guid>
+
+					<description><![CDATA[Разработчики Microsoft предупредили о неисправленной уязвимости в имплементации протокола SMB в Windows, которая позволяет злоумышленникам читать, изменять и удалять файлы в общих сетевых папках без учетной записи на сервере. Патчей для этого бага пока нет.]]></description>
+		
+					<wfw:commentRss>https://xakep.ru/2026/12/25/cve-2026-126983/feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+		<enclosure url="https://xakep.ru/wp-content/uploads/2026/12/588757/SMBBug.jpg" length="0" type="image/jpeg"/>	</item><item>
+		<title>EFF выпустил браузерное расширение, которое убирает ИИ-ответы из поиска Google и Bing</title>
+		<link>https://xakep.ru/2026/12/24/just-the-links/</link>
+					<comments>https://xakep.ru/2026/12/24/just-the-links/#respond</comments>
+		
+		<dc:creator><![CDATA[Мария Нефёдова]]></dc:creator>
+		<pubDate>Thu, 24 Dec 2026 17:30:27 +0000</pubDate>
+				<category><![CDATA[Новости]]></category>
+		<category><![CDATA[AI]]></category>
+		<category><![CDATA[Bing]]></category>
+		<category><![CDATA[EFF]]></category>
+		<category><![CDATA[Electronic Frontier Foundation]]></category>
+		<category><![CDATA[Google]]></category>
+		<category><![CDATA[Just the Links]]></category>
+		<category><![CDATA[Браузеры]]></category>
+		<category><![CDATA[ИИ]]></category>
+		<category><![CDATA[Поисковые системы]]></category>
+		<category><![CDATA[Расширения]]></category>
+		<guid isPermaLink="false">https://xakep.ru/?p=588714</guid>
+
+					<description><![CDATA[Специалисты Фонда электронных рубежей (Electronic Frontier Foundation, EFF) представили браузерное расширение Just the Links, которое убирает сгенерированные ИИ ответы из поисковой выдачи Google и Bing, не влияя на прочие возможности поисковых систем.]]></description>
+		
+					<wfw:commentRss>https://xakep.ru/2026/12/24/just-the-links/feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+		<enclosure url="https://xakep.ru/wp-content/uploads/2026/12/588714/just-the-lynx.png" length="0" type="image/png"/>	</item><item>
+		<title>Хакеры взломали W3C. Организация сбрасывает все пароли</title>
+		<link>https://xakep.ru/2026/12/24/w3c-leak/</link>
+					<comments>https://xakep.ru/2026/12/24/w3c-leak/#comments</comments>
+		
+		<dc:creator><![CDATA[Мария Нефёдова]]></dc:creator>
+		<pubDate>Thu, 24 Dec 2026 15:30:06 +0000</pubDate>
+				<category><![CDATA[Новости]]></category>
+		<category><![CDATA[W3C]]></category>
+		<category><![CDATA[World Wide Web Consortium]]></category>
+		<category><![CDATA[Взлом]]></category>
+		<category><![CDATA[Кибератаки]]></category>
+		<category><![CDATA[Утечки данных]]></category>
+		<guid isPermaLink="false">https://xakep.ru/?p=588712</guid>
+
+					<description><![CDATA[Представители Консорциума Всемирной паутины (World Wide Web Consortium, W3C) сообщили, что организация пострадала от взлома и утечки данных. Злоумышленники проникли во внутреннюю сеть через критическую RCE-уязвимость в Nu HTML Checker, на котором основан сервис валидации HTML-кода W3C, и похитили хеши паролей пользователей.]]></description>
+		
+					<wfw:commentRss>https://xakep.ru/2026/12/24/w3c-leak/feed/</wfw:commentRss>
+			<slash:comments>1</slash:comments>
+		
+		
+		<enclosure url="https://xakep.ru/wp-content/uploads/2026/12/588712/W3CAttack.jpg" length="0" type="image/jpeg"/>	</item><item>
+		<title>Кому достанется сэкономленный день? Как ИИ меняет работу и наем</title>
+		<link>https://xakep.ru/2026/12/24/hr-trends-2026/</link>
+					<comments>https://xakep.ru/2026/12/24/hr-trends-2026/#respond</comments>
+		
+		<dc:creator><![CDATA[Журнал «Хакер»]]></dc:creator>
+		<pubDate>Thu, 24 Dec 2026 13:30:00 +0000</pubDate>
+				<category><![CDATA[Новости]]></category>
+		<category><![CDATA[Выбор редактора]]></category>
+		<category><![CDATA[Статьи]]></category>
+		<guid isPermaLink="false">https://xakep.ru/?p=588701</guid>
+
+					<description><![CDATA[В анкете две галочки: «Я стал быстрее справляться с рабочими задачами» и «Я потерял работу или часть проектов». Девять наших респондентов поставили их обе в ответе на вопрос «Как на твою профессиональную жизнь за последний год повлиял ИИ?». И здесь нет никакого противоречия.]]></description>
+		
+					<wfw:commentRss>https://xakep.ru/2026/12/24/hr-trends-2026/feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+		<enclosure url="https://xakep.ru/wp-content/uploads/2026/12/588701/318B3F0E-5D43-45E2-9AEC-B3ABBF3AD436.png" length="0" type="image/png"/>	</item>
+	</channel>
+</rss>

@@ -1,0 +1,175 @@
+package io.github.agaruppa.minisnews.parse
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Разбор реальных лент (образцы лежат в src/test/resources/feeds, взяты curl-ом 2026-12-25):
+ * lenta (RSS 2.0, ru, content:encoded), 3dnews (RSS 2.0, enclosure-картинки),
+ * theverge (Atom 1.0), slashdot (RDF/RSS 1.0, без дат), vz (windows-1251).
+ *
+ * Robolectric нужен только потому, что android.util.Xml — часть фреймворка.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class FeedParserTest {
+
+    private val parser = FeedParser()
+
+    private fun sample(name: String): ByteArray =
+        javaClass.classLoader!!.getResourceAsStream("feeds/$name")!!.use { it.readBytes() }
+
+    @Test
+    fun `rss 2 - lenta ru`() {
+        val feed = parser.parse(sample("lenta-rss2.xml"), baseUrl = "https://lenta.ru/rss/news")
+        assertEquals(FeedFormat.RSS2, feed.format)
+        assertEquals("Lenta.ru : Новости", feed.title)
+        assertEquals("https://lenta.ru", feed.siteUrl)
+        assertTrue("ожидалось не меньше 5 записей, было ${feed.items.size}", feed.items.size >= 5)
+
+        val first = feed.items.first()
+        assertTrue(first.title!!.isNotBlank())
+        assertNotNull(first.url)
+        assertTrue(first.url!!.startsWith("http"))
+        assertNotNull("дата должна разобраться", first.publishedAt)
+        assertNotNull(first.guid)
+        assertFalse("guid не должен быть пустым", first.guid.isNullOrBlank())
+    }
+
+    @Test
+    fun `rss 2 - 3dnews with enclosure images`() {
+        val feed = parser.parse(sample("3dnews-rss2.xml"), baseUrl = "https://3dnews.ru/news/rss/")
+        assertEquals(FeedFormat.RSS2, feed.format)
+        assertEquals("3DNews:", feed.title)
+        assertTrue(feed.items.size >= 5)
+        val withImage = feed.items.count { !it.imageUrl.isNullOrBlank() }
+        assertTrue("картинки из enclosure/img должны найтись (нашлось $withImage)", withImage >= 3)
+        val first = feed.items.first()
+        assertTrue(first.imageUrl!!.startsWith("https://"))
+        assertNotNull(first.contentHtml)
+        assertNotNull(first.summary)
+    }
+
+    @Test
+    fun `atom 1 - the verge`() {
+        val feed = parser.parse(sample("theverge-atom.xml"), baseUrl = "https://www.theverge.com/rss/index.xml")
+        assertEquals(FeedFormat.ATOM, feed.format)
+        assertEquals("The Verge", feed.title)
+        assertEquals("https://www.theverge.com", feed.siteUrl)
+        assertTrue(feed.items.size >= 5)
+        val first = feed.items.first()
+        assertEquals("Allison Johnson", first.author)
+        assertTrue(first.url!!.startsWith("https://www.theverge.com/"))
+        assertNotNull(first.publishedAt)
+        assertNotNull(first.guid)
+    }
+
+    @Test
+    fun `rdf rss 1 - slashdot without dates`() {
+        val feed = parser.parse(sample("slashdot-rdf.xml"), baseUrl = "https://slashdot.org/slashdot.rdf")
+        assertEquals(FeedFormat.RDF, feed.format)
+        assertEquals("Slashdot", feed.title)
+        assertEquals("https://slashdot.org/", feed.siteUrl)
+        assertTrue(feed.items.size >= 5)
+        val first = feed.items.first()
+        assertTrue(first.title!!.contains("Plastic"))
+        assertTrue(first.url!!.startsWith("https://science.slashdot.org/"))
+        // даты в RDF нет — publishedAt пустой, но guid подставляется из ссылки
+        assertEquals(null, first.publishedAt)
+        assertEquals(first.url, first.guid)
+    }
+
+    @Test
+    fun `windows-1251 decoded from xml declaration`() {
+        val feed = parser.parse(sample("vz-cp1251.xml"), baseUrl = "https://vz.ru/rss.xml")
+        assertEquals(FeedFormat.RSS2, feed.format)
+        assertEquals("Взгляд", feed.title)
+        assertEquals("https://vz.ru/", feed.siteUrl)
+        assertTrue(feed.items.isNotEmpty())
+        assertTrue("текст должен быть кириллицей", feed.items.first().title!!.any { it in 'А'..'я' })
+    }
+
+    @Test
+    fun `windows-1251 decoded from content type hint`() {
+        val raw = String(sample("vz-cp1251.xml"), Charsets.ISO_8859_1)
+            .replace("windows-1251", "utf-8") // врём в декларации, как это делают живые сайты
+        val bytes = raw.toByteArray(Charsets.ISO_8859_1)
+        // байты остались cp1251-шными: без подсказки получится мусор, с подсказкой — текст
+        val hinted = parser.parse(bytes, charsetHint = "windows-1251", baseUrl = "https://vz.ru/rss.xml")
+        assertEquals("Взгляд", hinted.title)
+    }
+
+    @Test
+    fun `broken xml with bare ampersands and html entities still parses`() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <rss version="2.0"><channel>
+              <title>T &amp; T & Co</title>
+              <link>https://example.com</link>
+              <item>
+                <title>Tom&nbsp;&amp;&nbsp;Jerry</title>
+                <link>https://example.com/1?a=1&b=2</link>
+                <description>5 &lt; 6 &unknownentity; ok</description>
+                <pubDate>25 Dec 2026 10:00 GMT</pubDate>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val feed = parser.parse(xml.toByteArray(), baseUrl = "https://example.com/feed.xml")
+        assertEquals(FeedFormat.RSS2, feed.format)
+        assertEquals("T & T & Co", feed.title)
+        assertEquals(1, feed.items.size)
+        val item = feed.items.first()
+        assertEquals("Tom\u00A0&\u00A0Jerry", item.title)
+        assertEquals("https://example.com/1?a=1&b=2", item.url)
+        assertNotNull(item.publishedAt)
+    }
+
+    @Test
+    fun `relative links resolved against feed url`() {
+        val xml = """
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <title>Rel</title>
+              <link rel="alternate" href="/site"/>
+              <entry>
+                <title>Post</title>
+                <link rel="alternate" href="post/42"/>
+                <id>tag:example.com,2026:42</id>
+                <updated>2026-12-25T10:00:00Z</updated>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val feed = parser.parse(xml.toByteArray(), baseUrl = "https://example.com/blog/feed.xml")
+        assertEquals(FeedFormat.ATOM, feed.format)
+        assertEquals("https://example.com/site", feed.siteUrl)
+        assertEquals("https://example.com/blog/post/42", feed.items.first().url)
+        assertEquals("tag:example.com,2026:42", feed.items.first().guid)
+    }
+
+    @Test
+    fun `html page is not a feed`() {
+        val html = "<!DOCTYPE html><html><head><title>Error</title></head><body>502</body></html>"
+        try {
+            parser.parse(html.toByteArray(), baseUrl = "https://example.com")
+            fail("ожидалось FeedParseException")
+        } catch (e: FeedParseException) {
+            assertTrue(e.message!!.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `empty input is not a feed`() {
+        try {
+            parser.parse(ByteArray(0))
+            fail("ожидалось FeedParseException")
+        } catch (e: FeedParseException) {
+            assertTrue(e.message!!.isNotBlank())
+        }
+    }
+}
