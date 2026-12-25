@@ -69,7 +69,7 @@ class FtsQueryOpmlTest {
                 id = 2, url = "https://b.example/rss", title = "Без папки", siteUrl = null, folderId = null,
             ),
         )
-        val xml = Opml.export(folders, feeds, "Minis News")
+        val xml = io.github.agaruppa.minisnews.data.OpmlMapper.export(folders, feeds, "Minis News")
         assertTrue(xml.contains("<opml version=\"2.0\">"))
         assertTrue(xml.contains("Хабр &amp; Ко"))
 

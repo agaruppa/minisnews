@@ -1,7 +1,5 @@
 package io.github.agaruppa.minisnews.parse
 
-import io.github.agaruppa.minisnews.data.db.FeedEntity
-import io.github.agaruppa.minisnews.data.db.FolderEntity
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
@@ -10,6 +8,8 @@ import org.jsoup.parser.Parser
  * OPML (3.3): импорт (папки и каналы) и экспорт.
  *
  * Разбор — jsoup в режиме XML (терпим к регистру атрибутов и битым кавычкам).
+ * Пакет `parse` не знает Room-сущностей: связь с `FeedEntity`/`FolderEntity` —
+ * в `data/OpmlMapper.kt`.
  */
 object Opml {
 
@@ -55,21 +55,24 @@ object Opml {
         return null
     }
 
-    /** Экспорт: папки → вложенные outline, каналы без папки — на верхнем уровне. */
-    fun export(folders: List<FolderEntity>, feeds: List<FeedEntity>, title: String = "Minis News"): String {
+    /**
+     * Экспорт: [folders] — имена папок в нужном порядке, [feeds] — каналы (поле `folder` —
+     * имя папки). Папки → вложенные outline, каналы без папки — на верхнем уровне.
+     */
+    fun export(folders: List<String>, feeds: List<Outline>, title: String = "Minis News"): String {
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         sb.append("<opml version=\"2.0\">\n")
         sb.append("  <head>\n    <title>").append(esc(title)).append("</title>\n  </head>\n")
         sb.append("  <body>\n")
-        for (feed in feeds.filter { it.folderId == null }) {
+        for (feed in feeds.filter { it.folder == null }) {
             sb.append("    ").append(outline(feed)).append("\n")
         }
         for (folder in folders) {
-            val inFolder = feeds.filter { it.folderId == folder.id }
+            val inFolder = feeds.filter { it.folder == folder }
             if (inFolder.isEmpty()) continue
-            sb.append("    <outline text=\"").append(esc(folder.name))
-                .append("\" title=\"").append(esc(folder.name)).append("\">\n")
+            sb.append("    <outline text=\"").append(esc(folder))
+                .append("\" title=\"").append(esc(folder)).append("\">\n")
             for (feed in inFolder) {
                 sb.append("      ").append(outline(feed)).append("\n")
             }
@@ -79,10 +82,10 @@ object Opml {
         return sb.toString()
     }
 
-    private fun outline(feed: FeedEntity): String {
-        val text = esc(feed.title?.takeIf { it.isNotBlank() } ?: feed.url)
-        val sb = StringBuilder("<outline type=\"rss\" text=\"$text\" title=\"$text\" xmlUrl=\"${esc(feed.url)}\"")
-        feed.siteUrl?.takeIf { it.isNotBlank() }?.let { sb.append(" htmlUrl=\"${esc(it)}\"") }
+    private fun outline(feed: Outline): String {
+        val text = esc(feed.title?.takeIf { it.isNotBlank() } ?: feed.xmlUrl)
+        val sb = StringBuilder("<outline type=\"rss\" text=\"$text\" title=\"$text\" xmlUrl=\"${esc(feed.xmlUrl)}\"")
+        feed.htmlUrl?.takeIf { it.isNotBlank() }?.let { sb.append(" htmlUrl=\"${esc(it)}\"") }
         sb.append("/>")
         return sb.toString()
     }

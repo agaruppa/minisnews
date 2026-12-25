@@ -29,8 +29,7 @@ class PackageRulesTest {
         "data.db" to setOf("data.db"),
         // Шаг 4 плана A+: сузить до setOf("ai", "parse") — пока движок знает репозитории.
         "ai" to setOf("ai", "parse", "data"),
-        // Шаг 3 плана A+: сузить до setOf("parse") — пока Opml знает Room-сущности.
-        "parse" to setOf("parse", "data.db"),
+        "parse" to setOf("parse"),
         "net" to setOf("net", "parse"),
         "theme" to setOf("theme", "data"),
         "refresh" to setOf("refresh", "App", "data", "data.db", "net", "parse"),

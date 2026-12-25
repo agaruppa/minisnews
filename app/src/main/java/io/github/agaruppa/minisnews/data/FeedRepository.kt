@@ -105,7 +105,7 @@ class FeedRepository(private val db: AppDatabase) {
         return added
     }
 
-    suspend fun exportOpml(): String = Opml.export(folderDao.getAll(), feedDao.getAll())
+    suspend fun exportOpml(): String = OpmlMapper.export(folderDao.getAll(), feedDao.getAll())
 
     // --- лента ---
 
