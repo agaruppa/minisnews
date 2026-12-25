@@ -40,6 +40,8 @@ import io.github.agaruppa.minisnews.ai.TranslateLangs
 import io.github.agaruppa.minisnews.ai.TranslateScopeKind
 import io.github.agaruppa.minisnews.ai.TranslateWhen
 import io.github.agaruppa.minisnews.ai.TranslationQuota
+import io.github.agaruppa.minisnews.ai.TranslationSettings
+import io.github.agaruppa.minisnews.data.toTranslationSettings
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.TranslationUsage
@@ -110,7 +112,7 @@ fun AiSettingsSection(
                 checking = true
                 checkResult = null
                 scope.launch {
-                    val cfg = app.translationEngine.configOf(settings)
+                    val cfg = app.translationEngine.configOf(settings.toTranslationSettings())
                     checkResult = when (val r = app.aiClient.checkConnection(cfg)) {
                         is AiResult.Ok -> "Подключение работает"
                         is AiResult.Failure -> r.message
@@ -479,7 +481,7 @@ private fun ModelsDialog(
     var custom by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        val cfg = app.translationEngine.configOf(settings)
+        val cfg = app.translationEngine.configOf(settings.toTranslationSettings())
         when (val r = app.aiClient.listModels(cfg)) {
             is AiResult.Ok -> models = r.value
             is AiResult.Failure -> error = r.message

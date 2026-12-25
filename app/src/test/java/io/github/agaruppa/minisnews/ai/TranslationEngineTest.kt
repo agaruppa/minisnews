@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.github.agaruppa.minisnews.data.DataTranslationTarget
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.data.db.AppDatabase
@@ -93,7 +94,7 @@ class TranslationEngineTest {
         }
         server.start()
 
-        engine = TranslationEngine(repo, settings, client, scope)
+        engine = TranslationEngine(DataTranslationTarget(repo, settings), client, scope)
 
         val feedId = repo.addFeed("https://example.org/rss", "Канал")
         repo.saveParsedFeed(

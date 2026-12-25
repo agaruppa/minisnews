@@ -1,8 +1,5 @@
 package io.github.agaruppa.minisnews.ai
 
-import io.github.agaruppa.minisnews.data.AppSettings
-import io.github.agaruppa.minisnews.data.FeedRepository
-import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.parse.AdStrip
 import io.github.agaruppa.minisnews.parse.AdStripOptions
 import io.github.agaruppa.minisnews.parse.ArticleBlock
@@ -140,8 +137,7 @@ sealed interface TranslateOutcome {
  * один повтор, потом отказ с показом оригинала.
  */
 class TranslationEngine(
-    private val repo: FeedRepository,
-    private val settings: SettingsRepository,
+    private val target: TranslationTarget,
     private val client: AiClient,
     private val scope: CoroutineScope,
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -155,7 +151,7 @@ class TranslationEngine(
     val active: StateFlow<Int> = _active.asStateFlow()
 
     /** Конфигурация клиента из настроек: пустые поля заменяются значениями пресета. */
-    fun configOf(s: AppSettings): AiConfig {
+    fun configOf(s: TranslationSettings): AiConfig {
         val preset = AiProviders.byId(s.aiProvider)
         return AiConfig(
             kind = preset.kind,
@@ -170,10 +166,10 @@ class TranslationEngine(
      * [force] — перевести заново, даже если в кэше уже есть перевод на этот язык.
      */
     suspend fun translate(articleId: Long, force: Boolean = false): TranslateOutcome {
-        val article = repo.article(articleId) ?: return TranslateOutcome.Failed("Статья не найдена")
-        val s = settings.current()
+        val article = target.article(articleId) ?: return TranslateOutcome.Failed("Статья не найдена")
+        val s = target.settings()
         val lang = TranslateLangs.resolve(s.translateLang)
-        val body = repo.body(articleId)
+        val body = target.body(articleId)
         val cachedHtml = body?.translatedHtml?.takeIf { it.isNotBlank() }
 
         // Кэш: язык совпадает и перевод уже есть — в сеть не идём.
@@ -230,10 +226,10 @@ class TranslationEngine(
         if (input.texts.isEmpty()) return TranslateOutcome.Failed("В статье нет текста для перевода")
 
         val day = dayKey()
-        val usage = settings.translationUsage(day)
-        if (!TranslationQuota.allows(usage.chars, input.chars, s.translateLimitChars)) {
+        val usage = target.usage(day)
+        if (!TranslationQuota.allows(usage, input.chars, s.translateLimitChars)) {
             return TranslateOutcome.Skipped(
-                "Дневной лимит символов исчерпан: ${usage.chars} из ${s.translateLimitChars}"
+                "Дневной лимит символов исчерпан: $usage из ${s.translateLimitChars}"
             )
         }
 
@@ -252,7 +248,7 @@ class TranslationEngine(
 
                 val first = ask(input.json)
                 if (first is AiResult.Failure) {
-                    settings.addTranslationUsage(spent, attempts, day)
+                    target.addUsage(spent, attempts, day)
                     writeReport(0, 1, spent, first.message)
                     return@withPermit TranslateOutcome.Failed(first.message)
                 }
@@ -261,7 +257,7 @@ class TranslationEngine(
                     // Битый JSON — один повтор, потом откат на оригинал.
                     val second = ask(input.json + RETRY_HINT)
                     if (second is AiResult.Failure) {
-                        settings.addTranslationUsage(spent, attempts, day)
+                        target.addUsage(spent, attempts, day)
                         writeReport(0, 1, spent, second.message)
                         return@withPermit TranslateOutcome.Failed(second.message)
                     }
@@ -269,20 +265,20 @@ class TranslationEngine(
                 }
                 val output = parsed
                 if (output == null) {
-                    settings.addTranslationUsage(spent, attempts, day)
+                    target.addUsage(spent, attempts, day)
                     writeReport(0, 1, spent, "битый JSON")
                     return@withPermit TranslateOutcome.Failed("Модель вернула не JSON — показан оригинал")
                 }
 
                 val blocks = AiContract.render(input, output)
                 if (blocks.isEmpty()) {
-                    settings.addTranslationUsage(spent, attempts, day)
+                    target.addUsage(spent, attempts, day)
                     writeReport(0, 1, spent, "пустой ответ")
                     return@withPermit TranslateOutcome.Failed("Модель вернула пустой текст — показан оригинал")
                 }
                 val title = output.title ?: article.title
-                repo.saveTranslation(articleId, title, lang, ArticleBlocks.toHtml(blocks))
-                settings.addTranslationUsage(spent, attempts, day)
+                target.saveTranslation(articleId, title, lang, ArticleBlocks.toHtml(blocks))
+                target.addUsage(spent, attempts, day)
                 writeReport(1, 0, spent, null)
                 TranslateOutcome.Done(title, blocks, spent, cached = false, cleaned = s.cleanArticles)
             }
@@ -297,9 +293,9 @@ class TranslationEngine(
      */
     fun afterRefresh() {
         scope.launch {
-            val s = settings.current()
+            val s = target.settings()
             if (s.translateWhen != TranslateWhen.BACKGROUND.id) return@launch
-            val pending = repo.untranslated(BACKGROUND_BATCH)
+            val pending = target.untranslated(BACKGROUND_BATCH)
             if (pending.isEmpty()) return@launch
             var ok = 0
             var failed = 0
@@ -329,7 +325,7 @@ class TranslationEngine(
             append(", знаков ").append(chars)
             if (note != null) append(" · ").append(note)
         }
-        settings.setLastTranslationReport(text)
+        target.setLastReport(text)
     }
 
     private fun dayKey(): Int {

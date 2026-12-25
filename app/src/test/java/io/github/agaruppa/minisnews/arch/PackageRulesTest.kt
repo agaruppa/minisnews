@@ -25,10 +25,10 @@ class PackageRulesTest {
     private val allow: Map<String, Set<String>> = mapOf(
         "ui" to setOf("ui", "ui.theme", "App", "ai", "data", "data.db", "net", "parse", "refresh", "theme"),
         "ui.theme" to setOf("ui.theme", "theme"),
-        "data" to setOf("data", "data.db", "net", "parse"),
+        // ai — только порт TranslationTarget и его DTO (реализация порта живёт в data).
+        "data" to setOf("data", "data.db", "net", "parse", "ai"),
         "data.db" to setOf("data.db"),
-        // Шаг 4 плана A+: сузить до setOf("ai", "parse") — пока движок знает репозитории.
-        "ai" to setOf("ai", "parse", "data"),
+        "ai" to setOf("ai", "parse"),
         "parse" to setOf("parse"),
         "net" to setOf("net", "parse"),
         "theme" to setOf("theme", "data"),

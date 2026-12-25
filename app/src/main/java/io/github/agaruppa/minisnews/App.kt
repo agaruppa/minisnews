@@ -3,6 +3,7 @@ package io.github.agaruppa.minisnews
 import android.app.Application
 import io.github.agaruppa.minisnews.ai.AiClient
 import io.github.agaruppa.minisnews.ai.TranslationEngine
+import io.github.agaruppa.minisnews.data.DataTranslationTarget
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.FullTextService
 import io.github.agaruppa.minisnews.data.SettingsRepository
@@ -73,7 +74,7 @@ class App : Application() {
         // ИИ-перевод и очистка (этап 4): свой клиент с длинным таймаутом чтения —
         // перевод большой статьи идёт десятки секунд.
         aiClient = AiClient(http)
-        translationEngine = TranslationEngine(feedRepository, settings, aiClient, appScope)
+        translationEngine = TranslationEngine(DataTranslationTarget(feedRepository, settings), aiClient, appScope)
         themeRepository = ThemeRepository(this, settings, LauncherThemeReader(this), appScope)
         themeRepository.start()
 
