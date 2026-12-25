@@ -134,6 +134,13 @@ interface ArticleDao {
     @Query("SELECT * FROM articles WHERE id = :id")
     suspend fun getById(id: Long): ArticleEntity?
 
+    /**
+     * Порядок статей журнала (новые сверху) — только идентификаторы, для перехода
+     * к соседней статье свайпом в читалке (этап 6a). Схема БД не меняется.
+     */
+    @Query("SELECT id FROM articles ORDER BY published_at DESC, id DESC LIMIT :limit")
+    suspend fun idsByDateDesc(limit: Int): List<Long>
+
     @Query("UPDATE articles SET is_read = :read, read_at = :readAt WHERE id = :id")
     suspend fun setRead(id: Long, read: Boolean, readAt: Long?)
 

@@ -172,6 +172,13 @@ class FeedRepository(private val db: AppDatabase) {
     suspend fun markAllRead(feedId: Long? = null, folderId: Long? = null, starredOnly: Boolean = false): Int =
         articleDao.markAllRead(System.currentTimeMillis(), feedId, folderId, starredOnly)
 
+    /**
+     * Соседи статьи в журнале для свайпа «предыдущая / следующая статья» (этап 6a).
+     * Порядок — как в списке статей (новые сверху), ограничение — последние [limit] статей.
+     */
+    suspend fun neighbourArticleIds(articleId: Long, limit: Int = NEIGHBOUR_SCAN): Neighbours =
+        neighboursOf(articleDao.idsByDateDesc(limit), articleId)
+
     suspend fun article(articleId: Long): ArticleEntity? = articleDao.getById(articleId)
 
     suspend fun body(articleId: Long): ArticleBodyEntity? = articleDao.body(articleId)
@@ -372,6 +379,9 @@ class FeedRepository(private val db: AppDatabase) {
         const val SORT_NEWEST = "newest"
         const val SORT_OLDEST = "oldest"
         const val SORT_FEED = "feed"
+
+        /** Сколько последних статей просматривается при поиске соседей для свайпа (6a). */
+        const val NEIGHBOUR_SCAN = 600
 
         /** Короткий хеш текста статьи: по нему видно, что тело уже обновлялось (content_hash). */
         fun sha256(text: String): String {

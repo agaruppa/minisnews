@@ -87,6 +87,12 @@ data class ReaderUi(
     val showImages: Boolean = true,
     val horizontalScroll: Boolean = false,
     val reduceMotion: Boolean = false,
+
+    // --- жесты читалки (этап 6a) ---
+    /** Значение настройки `reader_swipe_up` (свайп вверх в области текста). */
+    val swipeUp: String = "previous",
+    /** Значение настройки `reader_swipe_down` (свайп вниз в области текста). */
+    val swipeDown: String = "next",
 )
 
 /**
@@ -151,6 +157,8 @@ class ReaderState(
                 showImages = prefs.readerImages,
                 horizontalScroll = prefs.readerHorizontalScroll,
                 reduceMotion = prefs.reduceMotion,
+                swipeUp = prefs.readerSwipeUp,
+                swipeDown = prefs.readerSwipeDown,
             )
             val targetLang = TranslateLangs.resolve(prefs.translateLang)
             // Кэш показываем только если он на нужном языке: после смены языка

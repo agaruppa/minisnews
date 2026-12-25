@@ -52,6 +52,9 @@ fun AppNav(app: App) {
             app = app,
             articleId = screen.articleId,
             onBack = pop,
+            // Свайп «предыдущая / следующая статья» (6a): соседняя статья заменяет текущую
+            // в стеке — «Назад» возвращает в журнал, а не листает прочитанное.
+            onOpenArticle = { id -> stack = stack.dropLast(1) + Screen.Reader(id) },
         )
 
         Screen.Search -> SearchScreen(

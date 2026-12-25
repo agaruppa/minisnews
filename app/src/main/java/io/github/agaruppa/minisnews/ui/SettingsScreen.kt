@@ -151,6 +151,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
+            SectionTitle("Жесты")
+            GesturesSettingsSection(app = app, settings = settings, scope = scope)
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
             SectionTitle("ИИ и перевод")
             AiSettingsSection(app = app, settings = settings, snackbar = snackbar, scope = scope)
 

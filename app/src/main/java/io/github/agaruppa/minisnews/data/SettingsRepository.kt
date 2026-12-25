@@ -61,6 +61,18 @@ data class AppSettings(
     val readerImages: Boolean = true,
     val readerHorizontalScroll: Boolean = false,
 
+    // --- жесты (5.3, 5.8; этап 6a) ---
+    /** Свайп вверх в читалке: disabled / full_text / previous. */
+    val readerSwipeUp: String = "previous",
+    /** Свайп вниз в читалке: disabled / open_browser / next / full_text. */
+    val readerSwipeDown: String = "next",
+    /** Свайп строки списка вправо: disabled / toggle_read / toggle_star / open_browser / share. */
+    val listSwipeStart: String = "toggle_read",
+    /** Свайп строки списка влево: те же варианты. */
+    val listSwipeEnd: String = "toggle_read",
+    /** Свайп вверх у конца списка: disabled / next_feed / mark_all_read. */
+    val listSwipeBottom: String = "next_feed",
+
     // --- отображение и облик (5.4) ---
     /** Размер текста интерфейса, % (85…130). */
     val uiTextScale: Int = 100,
@@ -114,6 +126,11 @@ data class AppSettings(
             readerTheme = p.string(Setting.READER_THEME),
             readerImages = p.bool(Setting.READER_IMAGES),
             readerHorizontalScroll = p.bool(Setting.READER_HORIZONTAL_SCROLL),
+            readerSwipeUp = p.string(Setting.READER_SWIPE_UP),
+            readerSwipeDown = p.string(Setting.READER_SWIPE_DOWN),
+            listSwipeStart = p.string(Setting.LIST_SWIPE_START),
+            listSwipeEnd = p.string(Setting.LIST_SWIPE_END),
+            listSwipeBottom = p.string(Setting.LIST_SWIPE_BOTTOM),
             uiTextScale = p.int(Setting.UI_TEXT_SCALE),
             reduceMotion = p.bool(Setting.REDUCE_MOTION),
             aiProvider = p.string(Setting.AI_PROVIDER),
@@ -214,6 +231,18 @@ class SettingsRepository(private val context: Context) {
     suspend fun setReaderImages(enabled: Boolean) = put(Setting.READER_IMAGES, enabled)
 
     suspend fun setReaderHorizontalScroll(enabled: Boolean) = put(Setting.READER_HORIZONTAL_SCROLL, enabled)
+
+    // --- жесты (5.3, 5.8; этап 6a) ---
+
+    suspend fun setReaderSwipeUp(action: String) = put(Setting.READER_SWIPE_UP, action)
+
+    suspend fun setReaderSwipeDown(action: String) = put(Setting.READER_SWIPE_DOWN, action)
+
+    suspend fun setListSwipeStart(action: String) = put(Setting.LIST_SWIPE_START, action)
+
+    suspend fun setListSwipeEnd(action: String) = put(Setting.LIST_SWIPE_END, action)
+
+    suspend fun setListSwipeBottom(action: String) = put(Setting.LIST_SWIPE_BOTTOM, action)
 
     // --- 5.4: отображение и облик ---
 

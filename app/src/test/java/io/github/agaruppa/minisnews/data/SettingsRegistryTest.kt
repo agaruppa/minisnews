@@ -81,6 +81,12 @@ class SettingsRegistryTest {
         Setting.TRANSLATE_SCOPE to { s: AppSettings -> s.translateScope },
         Setting.CLEAN_ARTICLES to { s: AppSettings -> s.cleanArticles },
         Setting.TRANSLATE_TITLES to { s: AppSettings -> s.translateTitles },
+        // 6a: жесты
+        Setting.READER_SWIPE_UP to { s: AppSettings -> s.readerSwipeUp },
+        Setting.READER_SWIPE_DOWN to { s: AppSettings -> s.readerSwipeDown },
+        Setting.LIST_SWIPE_START to { s: AppSettings -> s.listSwipeStart },
+        Setting.LIST_SWIPE_END to { s: AppSettings -> s.listSwipeEnd },
+        Setting.LIST_SWIPE_BOTTOM to { s: AppSettings -> s.listSwipeBottom },
     )
 
     private fun sample(setting: Setting): Any = when (setting.type) {

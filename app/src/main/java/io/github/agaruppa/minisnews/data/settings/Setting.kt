@@ -14,6 +14,9 @@ enum class SettingSection(val title: String) {
     /** 5.3: читалка. */
     READER("Читалка"),
 
+    /** 5.3/5.8: настраиваемые жесты читалки и списка статей (этап 6a). */
+    GESTURES("Жесты"),
+
     /** 5.4: отображение и облик. */
     DISPLAY("Отображение и Облик"),
 
@@ -96,6 +99,22 @@ enum class Setting(
 
     /** Автозагрузка полного текста статьи при открытии (4.3). */
     AUTOLOAD_FULL_TEXT("autoload_full_text", SettingType.BOOL, false, SettingSection.READER),
+
+    // --- 5.3/5.8: жесты (этап 6a) ---
+    /** Свайп вверх в области текста читалки: disabled / full_text / previous. */
+    READER_SWIPE_UP("reader_swipe_up", SettingType.STRING, "previous", SettingSection.GESTURES),
+
+    /** Свайп вниз в области текста читалки: disabled / open_browser / next / full_text. */
+    READER_SWIPE_DOWN("reader_swipe_down", SettingType.STRING, "next", SettingSection.GESTURES),
+
+    /** Свайп строки списка вправо: disabled / toggle_read / toggle_star / open_browser / share. */
+    LIST_SWIPE_START("list_swipe_start", SettingType.STRING, "toggle_read", SettingSection.GESTURES),
+
+    /** Свайп строки списка влево: те же варианты, что у [LIST_SWIPE_START]. */
+    LIST_SWIPE_END("list_swipe_end", SettingType.STRING, "toggle_read", SettingSection.GESTURES),
+
+    /** Свайп вверх у конца списка статей: disabled / next_feed / mark_all_read. */
+    LIST_SWIPE_BOTTOM("list_swipe_bottom", SettingType.STRING, "next_feed", SettingSection.GESTURES),
 
     // --- 5.4: отображение и облик ---
     /** Тема: launcher — из Minis Launcher, system — по системе, light / dark — вручную. */

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,6 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +68,7 @@ import coil3.compose.AsyncImage
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.parse.ArticleBlock
 import io.github.agaruppa.minisnews.parse.TextRun
+import kotlinx.coroutines.launch
 
 /**
  * Читалка (3.2): заголовок, канал, дата, текст статьи блоками (без WebView), картинки по месту.
@@ -73,7 +78,13 @@ import io.github.agaruppa.minisnews.parse.TextRun
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
+fun ReaderScreen(
+    app: App,
+    articleId: Long,
+    onBack: () -> Unit,
+    /** Переход к соседней статье журнала свайпом (этап 6a); по умолчанию — никуда. */
+    onOpenArticle: (Long) -> Unit = {},
+) {
     val state = remember(articleId) {
         ReaderState(
             repo = app.feedRepository,
@@ -87,6 +98,9 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
     val ui by state.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     // Вид читалки (5.3, 5.4): размер шрифта, межстрочный интервал, поля, тема чтения,
     // начертание (системные: обычный / жирный / моно), картинки, горизонтальная прокрутка.
@@ -103,6 +117,40 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
     fun openUrl(url: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    /**
+     * Соседняя статья журнала (этап 6a): вперёд — следующая по списку, назад — предыдущая.
+     * Нет соседней — короткое уведомление и остаёмся на месте.
+     */
+    fun openNeighbour(previous: Boolean) {
+        scope.launch {
+            val neighbours = app.feedRepository.neighbourArticleIds(articleId)
+            val target = if (previous) neighbours.previous else neighbours.next
+            if (target == null) {
+                snackbar.showSnackbar(if (previous) "Предыдущей статьи нет" else "Следующей статьи нет")
+            } else {
+                onOpenArticle(target)
+            }
+        }
+    }
+
+    /** Свайп по тексту читалки (5.3): действие выбирается настройкой, направление — жестом. */
+    fun onReaderSwipe(direction: SwipeDirection) {
+        val value = if (direction == SwipeDirection.UP) ui.swipeUp else ui.swipeDown
+        when (Gestures.readerSwipeAction(value)) {
+            ReaderSwipeAction.DISABLED -> Unit
+            ReaderSwipeAction.LOAD_FULL_TEXT ->
+                if (ui.canLoadFullText && !ui.loadingFullText) state.loadFullText()
+                else scope.launch { snackbar.showSnackbar("Полный текст уже загружен") }
+            ReaderSwipeAction.OPEN_IN_BROWSER -> {
+                val url = ui.url
+                if (url.isNullOrBlank()) scope.launch { snackbar.showSnackbar("У статьи нет ссылки") }
+                else openUrl(url)
+            }
+            ReaderSwipeAction.PREVIOUS_ARTICLE -> openNeighbour(previous = true)
+            ReaderSwipeAction.NEXT_ARTICLE -> openNeighbour(previous = false)
         }
     }
 
@@ -169,6 +217,7 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when {
@@ -192,9 +241,18 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                 else -> Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(readerStyle.background ?: MaterialTheme.colorScheme.background),
+                        .background(readerStyle.background ?: MaterialTheme.colorScheme.background)
+                        // Свайп вниз — у начала текста, свайп вверх — у конца (этап 6a).
+                        // Жест с доминирующей горизонталью не перехватывается: в режиме
+                        // горизонтальной прокрутки он листает страницы.
+                        .edgeVerticalSwipe(
+                            key = articleId to ui.horizontalScroll,
+                            atTop = { !listState.canScrollBackward },
+                            atBottom = { !listState.canScrollForward },
+                            onSwipe = { onReaderSwipe(it) },
+                        ),
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     item(key = "header") {
                         Column(modifier = Modifier.fillMaxWidth().padding(readerStyle.marginDp.dp)) {
                             Text(

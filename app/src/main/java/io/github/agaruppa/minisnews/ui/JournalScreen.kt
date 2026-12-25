@@ -1,5 +1,7 @@
 package io.github.agaruppa.minisnews.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -36,9 +40,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,6 +52,7 @@ import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.refresh.RefreshScope
+import kotlinx.coroutines.launch
 
 /** Строка списка журнала: заголовок дня или карточка статьи. */
 private sealed interface JournalRow {
@@ -94,6 +101,66 @@ fun JournalScreen(
     state.selectionGuard.collectAsStateWithLifecycle()
     var scopeMenu by remember { mutableStateOf(false) }
     var refreshMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val coroutines = rememberCoroutineScope()
+
+    /** «Открыть в браузере» свайпом строки (этап 6a). */
+    fun openInBrowser(card: ArticleCard) {
+        val url = card.url
+        if (url.isNullOrBlank()) {
+            coroutines.launch { snackbar.showSnackbar("У статьи нет ссылки") }
+            return
+        }
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** «Поделиться» свайпом строки: стандартный ACTION_SEND с заголовком и ссылкой. */
+    fun shareCard(card: ArticleCard) {
+        val title = card.title.orEmpty()
+        val text = listOf(title, card.url.orEmpty()).filter { it.isNotBlank() }.joinToString("\n")
+        if (text.isBlank()) return
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(
+                Intent.createChooser(send, "Поделиться").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** Действие свайпа по строке (настройки `list_swipe_start` / `list_swipe_end`). */
+    fun onRowSwipe(card: ArticleCard, action: RowSwipeAction) {
+        when (action) {
+            RowSwipeAction.DISABLED -> Unit
+            RowSwipeAction.TOGGLE_READ -> state.toggleRead(card)
+            RowSwipeAction.TOGGLE_STAR -> state.toggleStar(card)
+            RowSwipeAction.OPEN_IN_BROWSER -> openInBrowser(card)
+            RowSwipeAction.SHARE -> shareCard(card)
+        }
+    }
+
+    /** Свайп вверх у конца списка (настройка `list_swipe_bottom`). */
+    fun onListBottomSwipe() {
+        when (Gestures.listBottomAction(ui.listSwipeBottom)) {
+            ListBottomAction.DISABLED -> Unit
+            ListBottomAction.NEXT_FEED ->
+                if (!state.selectNextFeed()) {
+                    coroutines.launch { snackbar.showSnackbar("Каналов нет") }
+                }
+            ListBottomAction.MARK_ALL_READ -> {
+                state.markAllRead()
+                coroutines.launch { snackbar.showSnackbar("Отмечено прочитанным") }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) { state.refreshOnOpen() }
 
@@ -197,6 +264,7 @@ fun JournalScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (refresh.running) {
@@ -292,7 +360,19 @@ fun JournalScreen(
                     )
                 }
             } else {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Свайп вверх у конца списка (этап 6a): пока список можно прокрутить,
+                        // жест забирает прокрутка, и действие не срабатывает.
+                        .edgeVerticalSwipe(
+                            key = "journal-list",
+                            atTop = { false },
+                            atBottom = { !listState.canScrollForward },
+                            onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
+                        ),
+                ) {
                     items(count = rows.size, key = { rows[it].key }) { index ->
                         when (val row = rows[index]) {
                             is JournalRow.Feed -> Text(
@@ -316,6 +396,13 @@ fun JournalScreen(
                             )
 
                             is JournalRow.Card -> {
+                                val startAction = Gestures.rowSwipeAction(ui.listSwipeStart)
+                                val endAction = Gestures.rowSwipeAction(ui.listSwipeEnd)
+                                SwipeableRow(
+                                    startAction = startAction,
+                                    endAction = endAction,
+                                    onAction = { onRowSwipe(row.card, it) },
+                                ) {
                                 ArticleRow(
                                     card = row.card,
                                     showTranslated = titlesOn && row.card.translatedLang == targetLang,
@@ -327,6 +414,7 @@ fun JournalScreen(
                                     shortenTitles = ui.shortenTitles,
                                     showImage = ui.listImages,
                                 )
+                                }
                                 HorizontalDivider()
                             }
                         }

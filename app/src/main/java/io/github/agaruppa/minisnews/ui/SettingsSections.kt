@@ -344,3 +344,49 @@ internal fun DisplaySettingsSection(
         onChange = { v -> scope.launch { app.settings.setReduceMotion(v) } },
     )
 }
+
+// --- 5.3 / 5.8 Жесты (этап 6a) -----------------------------------------------
+
+/**
+ * §5.3, §5.8 Жесты: свайпы читалки и списка статей. Варианты и подписи — из [Gestures],
+ * значения хранятся строками в реестре настроек.
+ */
+@Composable
+internal fun GesturesSettingsSection(
+    app: App,
+    settings: AppSettings,
+    scope: CoroutineScope,
+) {
+    ChoiceRow(
+        title = "Свайп вверх в читалке",
+        subtitle = "Срабатывает у конца статьи",
+        options = Gestures.readerUpOptions,
+        selected = settings.readerSwipeUp,
+        onSelect = { v -> scope.launch { app.settings.setReaderSwipeUp(v) } },
+    )
+    ChoiceRow(
+        title = "Свайп вниз в читалке",
+        subtitle = "Срабатывает у начала статьи",
+        options = Gestures.readerDownOptions,
+        selected = settings.readerSwipeDown,
+        onSelect = { v -> scope.launch { app.settings.setReaderSwipeDown(v) } },
+    )
+    ChoiceRow(
+        title = "Свайп строки вправо",
+        options = Gestures.rowOptions,
+        selected = settings.listSwipeStart,
+        onSelect = { v -> scope.launch { app.settings.setListSwipeStart(v) } },
+    )
+    ChoiceRow(
+        title = "Свайп строки влево",
+        options = Gestures.rowOptions,
+        selected = settings.listSwipeEnd,
+        onSelect = { v -> scope.launch { app.settings.setListSwipeEnd(v) } },
+    )
+    ChoiceRow(
+        title = "Свайп вверх у конца списка",
+        options = Gestures.listBottomOptions,
+        selected = settings.listSwipeBottom,
+        onSelect = { v -> scope.launch { app.settings.setListSwipeBottom(v) } },
+    )
+}

@@ -165,6 +165,20 @@ class JournalState(
         it.copy(folderId = folderId, feedId = null, limit = PAGE)
     }
 
+    /**
+     * «Следующий канал» свайпом по списку (этап 6a): следующий канал в порядке подписок,
+     * после последнего — снова первый. Нет ни одного канала — false (жест ничего не делает).
+     */
+    fun selectNextFeed(): Boolean {
+        val list = feeds.value
+        if (list.isEmpty()) return false
+        val current = _query.value.feedId
+        val index = list.indexOfFirst { it.id == current }
+        val next = list.getOrNull(index + 1) ?: list.first()
+        selectFeed(next.id)
+        return true
+    }
+
     /** Подгрузка старых при прокрутке (без Paging): LIMIT растёт шагами до потолка. */
     fun loadMore() {
         _query.update { q ->
