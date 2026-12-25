@@ -2,6 +2,7 @@ package io.github.agaruppa.minisnews.ui
 
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.ai.TranslateOutcome
+import io.github.agaruppa.minisnews.ai.TranslateLangs
 import io.github.agaruppa.minisnews.ai.TranslateWhen
 import io.github.agaruppa.minisnews.data.FullTextService
 import io.github.agaruppa.minisnews.parse.ArticleBlock
@@ -101,7 +102,11 @@ class ReaderState(private val app: App, private val articleId: Long) {
                 canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
             )
             val settings = app.settings.current()
-            val cachedHtml = body?.translatedHtml?.takeIf { it.isNotBlank() }
+            val targetLang = TranslateLangs.resolve(settings.translateLang)
+            // Кэш показываем только если он на нужном языке: после смены языка
+            // перевода старая версия не подсовывается.
+            val cachedHtml = body?.translatedHtml
+                ?.takeIf { it.isNotBlank() && article.translatedLang == targetLang }
             val translatedBlocks = if (cachedHtml != null) {
                 withContext(Dispatchers.Default) { ArticleBlocks.fromHtml(cachedHtml, article.url) }
             } else {
