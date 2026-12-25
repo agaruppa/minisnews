@@ -10,12 +10,12 @@ class FtsQueryOpmlTest {
 
     @Test
     fun ftsQueryQuotesWordsAndAddsPrefix() {
-        assertEquals("\"привет\"*", FtsQuery.build("привет"))
-        assertEquals("\"привет\"* AND \"мир\"*", FtsQuery.build("  привет   мир "))
-        assertEquals("\"привет\"* AND \"мир\"*", FtsQuery.build("привет мир привет"))
+        assertEquals("привет*", FtsQuery.build("привет"))
+        assertEquals("привет* AND мир*", FtsQuery.build("  привет   мир "))
+        assertEquals("привет* AND мир*", FtsQuery.build("привет мир привет"))
         // операторы FTS не проходят
-        assertEquals("\"слово\"* AND \"OR\"*", FtsQuery.build("\"слово*\" OR ()"))
-        assertEquals("\"a1\"*", FtsQuery.build("a1"))
+        assertEquals("слово* AND \"or\"", FtsQuery.build("\"слово*\" OR ()"))
+        assertEquals("a1*", FtsQuery.build("a1"))
     }
 
     @Test

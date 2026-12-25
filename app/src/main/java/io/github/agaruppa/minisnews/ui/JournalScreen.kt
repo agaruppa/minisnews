@@ -97,15 +97,20 @@ fun JournalScreen(
     }
 
     val listState = rememberLazyListState()
+    // Догрузка старых только когда список реально длиннее экрана и прокручен к концу:
+    // короткий список (всё влезло на экран) limit не растит.
     val nearEnd by remember {
         derivedStateOf {
             val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            last >= info.totalItemsCount - 4
+            val total = info.totalItemsCount
+            val visible = info.visibleItemsInfo
+            val last = visible.lastOrNull()?.index ?: return@derivedStateOf false
+            total > 0 && visible.size < total && last >= total - 4
         }
     }
     LaunchedEffect(nearEnd, rows.size) {
-        if (nearEnd && rows.isNotEmpty()) state.loadMore()
+        // Догружать есть смысл, только если предыдущая страница пришла целиком.
+        if (nearEnd && rows.isNotEmpty() && articles.size >= query.limit) state.loadMore()
     }
 
     Scaffold(
@@ -218,7 +223,7 @@ fun JournalScreen(
                             feeds.isEmpty() -> "Каналов пока нет. Откройте «Подписки» и добавьте канал."
                             query.filter == JournalFilter.UNREAD -> "Непрочитанных нет."
                             query.filter == JournalFilter.STARRED -> "Звёзд пока нет."
-                            else -> "Статей нет. Потяните обновление."
+                            else -> "Статей нет. Обновите ленту кнопкой «Обновить»."
                         },
                         style = MaterialTheme.typography.bodyLarge,
                     )

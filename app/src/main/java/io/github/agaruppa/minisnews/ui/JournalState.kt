@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,6 +72,26 @@ class JournalState(private val app: App) {
     val refresh: StateFlow<RefreshState> = app.refreshManager.state
 
     private var lastAutoRefresh = 0L
+
+    init {
+        // Удалили канал или папку, выбранные в фильтре, — сбрасываем выбор на «Все каналы».
+        app.feedRepository.feeds
+            .onEach { list ->
+                val id = _query.value.feedId
+                if (id != null && list.none { it.id == id }) {
+                    _query.update { it.copy(feedId = null, limit = PAGE) }
+                }
+            }
+            .launchIn(app.appScope)
+        app.feedRepository.folders
+            .onEach { list ->
+                val id = _query.value.folderId
+                if (id != null && list.none { it.id == id }) {
+                    _query.update { it.copy(folderId = null, limit = PAGE) }
+                }
+            }
+            .launchIn(app.appScope)
+    }
 
     fun setFilter(filter: JournalFilter) = _query.update {
         it.copy(filter = filter, limit = PAGE)

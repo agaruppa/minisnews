@@ -64,7 +64,9 @@ class App : Application() {
             settings.settings
                 .distinctUntilChanged()
                 .collect { s ->
-                    RefreshWorker.schedule(this@App, s.refreshIntervalMinutes, s.wifiOnly)
+                    // WorkManager может быть недоступен (например, в unit-тестах) —
+                    // сбой планирования не должен ронять сборщик настроек.
+                    runCatching { RefreshWorker.schedule(this@App, s.refreshIntervalMinutes, s.wifiOnly) }
                 }
         }
     }

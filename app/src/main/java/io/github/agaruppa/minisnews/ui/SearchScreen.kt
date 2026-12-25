@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,9 +44,14 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
     var results by remember { mutableStateOf<List<ArticleCard>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    // Перезапрос после переключения «прочитано/звезда»: счётчик входит в ключ LaunchedEffect.
+    var reload by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(text) {
+    LaunchedEffect(text, reload) {
         val q = text.trim()
+        error = null
         if (q.length < 2) {
             results = emptyList()
             searched = false
@@ -53,7 +59,15 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
         }
         delay(250)
         busy = true
-        results = runCatching { app.feedRepository.search(q, 200) }.getOrDefault(emptyList())
+        runCatching { app.feedRepository.search(q, 200) }
+            .onSuccess { results = it }
+            .onFailure { e ->
+                // Ошибку поиска не глотаем: показываем текст пользователю.
+                results = emptyList()
+                error = e.message?.takeIf { m -> m.isNotBlank() }
+                    ?: e::class.simpleName
+                    ?: "неизвестная ошибка"
+            }
         searched = true
         busy = false
     }
@@ -94,6 +108,18 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
                 )
             }
             when {
+                error != null -> Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Поиск не выполнен: $error",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
                 results.isNotEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(count = results.size, key = { results[it].id }) { index ->
                         val card = results[index]
@@ -101,13 +127,15 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
                             card = card,
                             onClick = { onOpenArticle(card.id) },
                             onToggleRead = {
-                                app.appScope.launch {
+                                scope.launch {
                                     app.feedRepository.setRead(card.id, !card.isRead)
+                                    reload++
                                 }
                             },
                             onToggleStar = {
-                                app.appScope.launch {
+                                scope.launch {
                                     app.feedRepository.setStarred(card.id, !card.isStarred)
+                                    reload++
                                 }
                             },
                         )
