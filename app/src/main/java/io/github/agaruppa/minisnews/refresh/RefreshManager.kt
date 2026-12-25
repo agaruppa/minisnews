@@ -58,6 +58,12 @@ class RefreshManager(
      * читается на момент обновления.
      */
     private val feedLimit: suspend () -> Int = { 0 },
+    /**
+     * Автоудаление старых статей в конце прохода обновления (5.5, этап 6b): провайдер
+     * сам читает настройки `auto_delete_*` и чистит; отдельного фонового воркера нет.
+     * Вызывается после того, как все каналы обработаны (и после одиночного обновления).
+     */
+    private val afterRefresh: suspend () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(RefreshState())
     val state: StateFlow<RefreshState> = _state.asStateFlow()
@@ -103,12 +109,24 @@ class RefreshManager(
                     }
                 }.awaitAll()
             }
+            runAfterRefresh()
             return _state.value
         } catch (e: CancellationException) {
             throw e
         } finally {
             _state.update { it.copy(running = false, currentFeed = null) }
             mutex.unlock()
+        }
+    }
+
+    /** Чистка после прохода: ошибка чистки не должна ломать итог обновления. */
+    private suspend fun runAfterRefresh() {
+        try {
+            afterRefresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Чистка — вспомогательный шаг: лента уже обновлена, ошибку глотаем.
         }
     }
 
@@ -131,6 +149,7 @@ class RefreshManager(
                     currentFeed = null,
                 )
             }
+            runAfterRefresh()
             !outcome.failed
         } finally {
             _single.update { it.copy(running = false, currentFeed = null) }

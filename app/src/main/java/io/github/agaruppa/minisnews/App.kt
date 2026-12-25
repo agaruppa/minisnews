@@ -6,6 +6,7 @@ import io.github.agaruppa.minisnews.ai.TranslationEngine
 import io.github.agaruppa.minisnews.data.DataTranslationTarget
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.FullTextService
+import io.github.agaruppa.minisnews.data.MaintenanceRepository
 import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.data.db.AppDatabase
 import io.github.agaruppa.minisnews.net.FeedDiscovery
@@ -55,6 +56,15 @@ class App : Application() {
         private set
     lateinit var translationEngine: TranslationEngine
         private set
+    lateinit var maintenance: MaintenanceRepository
+        private set
+
+    /**
+     * Версия приложения для экрана «О приложении» (5.8, этап 6b): `BuildConfig` доступен
+     * только корню — пакет `ui` его не импортирует (PackageRulesTest).
+     */
+    val versionLabel: String
+        get() = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
 
     /** Долгоживущая область для фоновых работ, не привязанных к экрану. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -70,11 +80,23 @@ class App : Application() {
         discovery = FeedDiscovery(http)
         pageFetcher = PageFetcher(http)
         fullTextService = FullTextService(feedRepository, pageFetcher)
+        maintenance = MaintenanceRepository(this, database, feedRepository)
         refreshManager = RefreshManager(
             repository = feedRepository,
             fetcher = fetcher,
             parser = parser,
             feedLimit = { settings.current().feedRefreshLimit },
+            // Автоудаление старых статей в конце прохода обновления (5.5, этап 6b).
+            afterRefresh = {
+                val s = settings.current()
+                if (s.autoDeleteEnabled && s.autoDeleteOnRefresh) {
+                    maintenance.deleteOldArticles(
+                        now = System.currentTimeMillis(),
+                        days = s.autoDeleteDays,
+                        includeUnread = s.autoDeleteUnread,
+                    )
+                }
+            },
         )
         // ИИ-перевод и очистка (этап 4): свой клиент с длинным таймаутом чтения —
         // перевод большой статьи идёт десятки секунд.

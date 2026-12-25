@@ -90,9 +90,9 @@ data class ReaderUi(
 
     // --- жесты читалки (этап 6a) ---
     /** Значение настройки `reader_swipe_up` (свайп вверх в области текста). */
-    val swipeUp: String = "previous",
+    val swipeUp: String = SwipeValues.PREVIOUS,
     /** Значение настройки `reader_swipe_down` (свайп вниз в области текста). */
-    val swipeDown: String = "next",
+    val swipeDown: String = SwipeValues.NEXT,
 )
 
 /**

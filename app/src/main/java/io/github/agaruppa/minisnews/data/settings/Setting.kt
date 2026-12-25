@@ -23,8 +23,14 @@ enum class SettingSection(val title: String) {
     /** 5.6: ИИ и перевод. */
     AI("ИИ и перевод"),
 
-    /** 5.5/обслуживание: очистка кэша статей. */
+    /** 5.5/обслуживание: очистка кэша статей, автоудаление, размер хранилища. */
     MAINTENANCE("Очистка статей"),
+
+    /** 5.8: экспорт и импорт настроек в JSON-файл. */
+    BACKUP("Бэкап"),
+
+    /** 5.8: «О приложении» — версия, лицензия, что нового (настроек нет, только экран). */
+    ABOUT("О приложении"),
 
     /** Служебные ключи: не настройки пользователя, в UI и в бэкап не попадают. */
     SERVICE("Служебные"),
@@ -142,6 +148,18 @@ enum class Setting(
     // --- обслуживание ---
     /** Статьи старше стольких дней удаляются очисткой кэша (0 — не чистить). */
     CLEANUP_DAYS("cleanup_days", SettingType.INT, 30, SettingSection.MAINTENANCE),
+
+    /** Автоудаление старых статей (5.5, этап 6b). */
+    AUTO_DELETE_ENABLED("auto_delete_enabled", SettingType.BOOL, false, SettingSection.MAINTENANCE),
+
+    /** Сколько дней хранить статьи при автоудалении. */
+    AUTO_DELETE_DAYS("auto_delete_days", SettingType.INT, 30, SettingSection.MAINTENANCE),
+
+    /** Удалять и непрочитанные старше [AUTO_DELETE_DAYS] (иначе только прочитанные). */
+    AUTO_DELETE_UNREAD("auto_delete_unread", SettingType.BOOL, false, SettingSection.MAINTENANCE),
+
+    /** Выполнять автоудаление в конце обновления лент (этап 6b). */
+    AUTO_DELETE_ON_REFRESH("auto_delete_on_refresh", SettingType.BOOL, true, SettingSection.MAINTENANCE),
 
     // --- служебные ключи (не настройки пользователя, не в бэкап) ---
     USAGE_DAY(

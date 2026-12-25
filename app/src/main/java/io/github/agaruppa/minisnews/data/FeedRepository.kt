@@ -188,8 +188,19 @@ class FeedRepository(private val db: AppDatabase) {
      * записями FTS и телами (`article_bodies`). Порядок — тела, FTS, затем сами статьи,
      * одной транзакцией: недоделанной очистки не остаётся. @return сколько статей удалено.
      */
-    suspend fun pruneOlderThan(days: Int, keepUnread: Boolean = true, now: Long = System.currentTimeMillis()): Int {
+    suspend fun pruneOlderThan(days: Int, keepUnread: Boolean = true, now: Long = System.currentTimeMillis()): Int =
+        deleteOldArticles(now = now, days = days, includeUnread = !keepUnread)
+
+    /**
+     * Автоудаление старых статей (5.5, этап 6b): статьи старше [days] дней вместе с телами,
+     * кэшем перевода (`translated_html` в `article_bodies`, `translated_title` в `articles`)
+     * и записями FTS — одной транзакцией, плюс подчистка осиротевших хвостов.
+     * Звёзды не трогаются. [includeUnread] = false — старые непрочитанные остаются.
+     * @return сколько статей удалено.
+     */
+    suspend fun deleteOldArticles(now: Long, days: Int, includeUnread: Boolean = false): Int {
         if (days <= 0) return 0
+        val keepUnread = !includeUnread
         val cutoff = now - days.toLong() * 24L * 60L * 60L * 1000L
         var deleted = 0
         db.withTransaction {

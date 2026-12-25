@@ -11,6 +11,7 @@ import io.github.agaruppa.minisnews.data.settings.bool
 import io.github.agaruppa.minisnews.data.settings.int
 import io.github.agaruppa.minisnews.data.settings.long
 import io.github.agaruppa.minisnews.data.settings.string
+import io.github.agaruppa.minisnews.data.settings.value
 import io.github.agaruppa.minisnews.data.settings.write
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -26,6 +27,14 @@ data class AppSettings(
     val themeMode: String = "launcher",
     /** Очистка кэша: статьи старше стольких дней (0 — не чистить). */
     val cleanupDays: Int = 30,
+    /** Автоудаление старых статей (5.5, этап 6b). */
+    val autoDeleteEnabled: Boolean = false,
+    /** Сколько дней хранить статьи при автоудалении. */
+    val autoDeleteDays: Int = 30,
+    /** Удалять и непрочитанные старше autoDeleteDays (иначе только прочитанные). */
+    val autoDeleteUnread: Boolean = false,
+    /** Выполнять автоудаление в конце обновления лент. */
+    val autoDeleteOnRefresh: Boolean = true,
     /** Читалка: автоматически тянуть полный текст статьи с сайта при открытии (по умолчанию выкл). */
     val autoloadFullText: Boolean = false,
 
@@ -108,6 +117,10 @@ data class AppSettings(
             refreshOnOpen = p.bool(Setting.REFRESH_ON_OPEN),
             themeMode = p.string(Setting.THEME_MODE),
             cleanupDays = p.int(Setting.CLEANUP_DAYS),
+            autoDeleteEnabled = p.bool(Setting.AUTO_DELETE_ENABLED),
+            autoDeleteDays = p.int(Setting.AUTO_DELETE_DAYS),
+            autoDeleteUnread = p.bool(Setting.AUTO_DELETE_UNREAD),
+            autoDeleteOnRefresh = p.bool(Setting.AUTO_DELETE_ON_REFRESH),
             autoloadFullText = p.bool(Setting.AUTOLOAD_FULL_TEXT),
             listLayout = p.string(Setting.LIST_LAYOUT),
             listSort = p.string(Setting.LIST_SORT),
@@ -191,6 +204,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun setThemeMode(mode: String) = put(Setting.THEME_MODE, mode)
 
     suspend fun setCleanupDays(days: Int) = put(Setting.CLEANUP_DAYS, days.coerceAtLeast(0))
+
+    // --- обслуживание: автоудаление старых статей (5.5, этап 6b) ---
+
+    suspend fun setAutoDeleteEnabled(enabled: Boolean) = put(Setting.AUTO_DELETE_ENABLED, enabled)
+
+    suspend fun setAutoDeleteDays(days: Int) = put(Setting.AUTO_DELETE_DAYS, days.coerceIn(1, 3650))
+
+    suspend fun setAutoDeleteUnread(enabled: Boolean) = put(Setting.AUTO_DELETE_UNREAD, enabled)
+
+    suspend fun setAutoDeleteOnRefresh(enabled: Boolean) = put(Setting.AUTO_DELETE_ON_REFRESH, enabled)
 
     suspend fun setAutoloadFullText(enabled: Boolean) = put(Setting.AUTOLOAD_FULL_TEXT, enabled)
 
@@ -315,6 +338,31 @@ class SettingsRepository(private val context: Context) {
             else p.write(Setting.LAST_REPORT, text)
         }
     }
+
+    // --- бэкап настроек (5.8, этап 6b) ---
+
+    /**
+     * Снимок настроек для экспорта: только ключи плана бэкапа ([BackupPlan.keys]).
+     * Секреты и служебные ключи сюда не попадают по построению.
+     */
+    suspend fun backupValues(): Map<Setting, Any> {
+        val p = store.read()
+        return BackupPlan.keys.associateWith { p.value(it) }
+    }
+
+    /**
+     * Применить разобранный бэкап: пишет только ключи из [BackupPlan.keys] одной транзакцией
+     * DataStore. @return сколько настроек применено.
+     */
+    suspend fun applyBackup(result: BackupResult): Int {
+        val typed = BackupCodec.typed(result)
+        if (typed.isEmpty()) return 0
+        store.edit { prefs -> for ((setting, value) in typed) prefs.write(setting, value) }
+        return typed.size
+    }
+
+    /** Экспорт настроек в JSON-строку (формат — [BackupCodec]). */
+    suspend fun exportBackup(exportedAt: String): String = BackupCodec.encode(backupValues(), exportedAt)
 
     // --- кэш темы лончера ---
 

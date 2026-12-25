@@ -87,6 +87,11 @@ class SettingsRegistryTest {
         Setting.LIST_SWIPE_START to { s: AppSettings -> s.listSwipeStart },
         Setting.LIST_SWIPE_END to { s: AppSettings -> s.listSwipeEnd },
         Setting.LIST_SWIPE_BOTTOM to { s: AppSettings -> s.listSwipeBottom },
+        // 6b: обслуживание — автоудаление старых статей
+        Setting.AUTO_DELETE_ENABLED to { s: AppSettings -> s.autoDeleteEnabled },
+        Setting.AUTO_DELETE_DAYS to { s: AppSettings -> s.autoDeleteDays },
+        Setting.AUTO_DELETE_UNREAD to { s: AppSettings -> s.autoDeleteUnread },
+        Setting.AUTO_DELETE_ON_REFRESH to { s: AppSettings -> s.autoDeleteOnRefresh },
     )
 
     private fun sample(setting: Setting): Any = when (setting.type) {

@@ -51,8 +51,9 @@ private val INTERVALS = listOf(
 
 /**
  * Настройки: последнее обновление и подписки (5.1), список статей (5.2), читалка (5.3),
- * отображение и облик (5.4), ИИ и перевод (5.5, 5.6), очистка статей.
- * Названия разделов — как в MyNews. Бэкапа в этом этапе нет.
+ * отображение и облик (5.4), жесты, ИИ и перевод (5.5, 5.6), очистка статей и
+ * обслуживание, бэкап настроек и «О приложении» (5.8, этап 6b).
+ * Названия разделов — как в MyNews.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,8 +61,6 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     var settings by remember { mutableStateOf(AppSettings()) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showCleanup by remember { mutableStateOf(false) }
-    var cleanupDays by remember { mutableStateOf("30") }
     var showRemoveAll by remember { mutableStateOf(false) }
     val feeds by app.feedRepository.feeds.collectAsStateWithLifecycle(initialValue = emptyList())
 
@@ -161,21 +160,20 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
-            SectionTitle("Очистка статей")
-            Text(
-                text = "Статьи старше ${settings.cleanupDays} дн. удаляются, звёзды остаются.",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            OutlinedButton(
-                onClick = {
-                    cleanupDays = settings.cleanupDays.toString()
-                    showCleanup = true
-                },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                Text("Очистить старые статьи…")
-            }
+            SectionTitle("Обслуживание")
+            MaintenanceSection(app = app, settings = settings, snackbar = snackbar, scope = scope)
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+            SectionTitle("Бэкап")
+            BackupSection(app = app, snackbar = snackbar, scope = scope)
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+            SectionTitle("О приложении")
+            AboutSection(app)
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
             SectionTitle("Подписки")
             OutlinedButton(
@@ -187,44 +185,6 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
         }
-    }
-
-    if (showCleanup) {
-        AlertDialog(
-            onDismissRequest = { showCleanup = false },
-            title = { Text("Очистка кэша") },
-            text = {
-                Column {
-                    Text("Удалить статьи старше, дней:")
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (d in listOf(7, 30, 90)) {
-                            FilterChip(
-                                selected = cleanupDays == d.toString(),
-                                onClick = { cleanupDays = d.toString() },
-                                label = { Text("$d") },
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showCleanup = false
-                    val days = cleanupDays.toIntOrNull() ?: 30
-                    scope.launch {
-                        app.settings.setCleanupDays(days)
-                        val deleted = app.feedRepository.pruneOlderThan(days)
-                        snackbar.showSnackbar("Удалено статей: $deleted")
-                    }
-                }) { Text("Очистить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCleanup = false }) { Text("Отмена") }
-            },
-        )
     }
 
     if (showRemoveAll) {
