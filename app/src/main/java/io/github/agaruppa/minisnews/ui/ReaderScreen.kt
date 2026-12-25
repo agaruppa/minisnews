@@ -60,7 +60,8 @@ import io.github.agaruppa.minisnews.parse.TextRun
 /**
  * Читалка (3.2): заголовок, канал, дата, текст статьи блоками (без WebView), картинки по месту.
  * Кнопки: звезда, поделиться, открыть в браузере, прочитано/непрочитано.
- * Кнопки «оригинал/перевод» нет — перевода в этом этапе нет.
+ * Перевод (этап 4): кнопка «Перевести» / «Перевести и очистить», состояния
+ * «перевожу / ошибка / готово», переключатель «оригинал ↔ перевод».
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,7 +157,10 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                     item(key = "header") {
                         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                             Text(
-                                text = ui.title?.takeIf { it.isNotBlank() } ?: "(без заголовка)",
+                                text = (if (ui.showTranslation) ui.translatedTitle else null)
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: ui.title?.takeIf { it.isNotBlank() }
+                                    ?: "(без заголовка)",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -172,6 +176,55 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                             )
                             Spacer(Modifier.height(12.dp))
                             HorizontalDivider()
+                        }
+                    }
+                    item(key = "translate") {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            when {
+                                ui.translating -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Text(
+                                        text = "  Перевожу…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+
+                                ui.hasTranslation -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(onClick = { state.toggleTranslation() }) {
+                                        Text(if (ui.showTranslation) "Показать оригинал" else "Показать перевод")
+                                    }
+                                    Spacer(Modifier.size(8.dp))
+                                    TextButton(onClick = { state.translate(force = true) }) {
+                                        Text("Перевести заново")
+                                    }
+                                }
+
+                                else -> OutlinedButton(onClick = { state.translate() }) {
+                                    Text(if (ui.cleanArticles) "Перевести и очистить" else "Перевести")
+                                }
+                            }
+                            ui.translateError?.let { message ->
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Перевод не удался: $message",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                if (!ui.translating) {
+                                    TextButton(onClick = { state.translate() }) { Text("Повторить") }
+                                }
+                            }
+                            if (ui.translateError == null) {
+                                ui.translateNotice?.let { notice ->
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = notice,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                     if (ui.canLoadFullText || ui.loadingFullText || ui.fullTextError != null) {
@@ -208,7 +261,11 @@ fun ReaderScreen(app: App, articleId: Long, onBack: () -> Unit) {
                             }
                         }
                     }
-                    val blocks = ui.blocks
+                    val blocks = if (ui.showTranslation && ui.translatedBlocks.isNotEmpty()) {
+                        ui.translatedBlocks
+                    } else {
+                        ui.blocks
+                    }
                     items(count = blocks.size, key = { "b$it" }) { index ->
                         BlockView(block = blocks[index], onLink = { openUrl(it) })
                     }

@@ -174,7 +174,34 @@ class FeedRepository(private val db: AppDatabase) {
     suspend fun countForFeedDay(feedId: Long, day: Int): Int = articleDao.countForFeedDay(feedId, day)
 
     suspend fun countOverQuota(feedId: Long, day: Int, quota: Int): Int =
-        articleDao.countOverQuota(feedId, day, quota)
+        if (quota <= 0) 0 else articleDao.countOverQuota(feedId, day, quota)
+
+    // --- перевод и очистка ИИ (этап 4, 5.6) ---
+
+    /** Кэш перевода: переведённый заголовок и язык — в articles, HTML — в article_bodies. */
+    suspend fun saveTranslation(articleId: Long, title: String?, lang: String, html: String) {
+        db.withTransaction {
+            articleDao.setTranslatedTitle(articleId, title?.takeIf { it.isNotBlank() }, lang)
+            articleDao.setTranslatedHtml(articleId, html)
+        }
+    }
+
+    /** Размер кэша переводов: (сколько статей, сколько знаков). */
+    suspend fun translationCacheSize(): Pair<Int, Long> =
+        articleDao.translatedCount() to articleDao.translatedChars()
+
+    /** Очистка кэша переводов; возвращает число очищенных статей. */
+    suspend fun clearTranslationCache(): Int {
+        val count = articleDao.translatedCount()
+        db.withTransaction {
+            articleDao.clearTranslatedHtml()
+            articleDao.clearTranslatedTitles()
+        }
+        return count
+    }
+
+    /** Статьи без перевода — для фонового прохода после обновления (5.6). */
+    suspend fun untranslated(limit: Int): List<ArticleEntity> = articleDao.untranslated(limit)
 
     /** Суточная квота канала (0 — без ограничения). */
     suspend fun setDailyQuota(feedId: Long, quota: Int) = feedDao.setDailyQuota(feedId, quota.coerceAtLeast(0))

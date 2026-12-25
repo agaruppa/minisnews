@@ -155,7 +155,8 @@ interface ArticleDao {
                f.folder_id AS folderId, a.title AS title, a.author AS author, a.url AS url,
                a.published_at AS publishedAt, a.published_day AS publishedDay,
                a.is_read AS isRead, a.is_starred AS isStarred, a.summary AS summary,
-               a.image_url AS imageUrl
+               a.image_url AS imageUrl, a.translated_title AS translatedTitle,
+               a.translated_lang AS translatedLang
         FROM articles a JOIN feeds f ON f.id = a.feed_id
         WHERE (:unreadOnly = 0 OR a.is_read = 0)
           AND (:starredOnly = 0 OR a.is_starred = 1)
@@ -260,7 +261,8 @@ interface ArticleDao {
                f.folder_id AS folderId, a.title AS title, a.author AS author, a.url AS url,
                a.published_at AS publishedAt, a.published_day AS publishedDay,
                a.is_read AS isRead, a.is_starred AS isStarred, a.summary AS summary,
-               a.image_url AS imageUrl
+               a.image_url AS imageUrl, a.translated_title AS translatedTitle,
+               a.translated_lang AS translatedLang
         FROM articles a JOIN feeds f ON f.id = a.feed_id
         WHERE a.id IN (:ids)
         ORDER BY a.published_at DESC, a.id DESC
@@ -279,22 +281,60 @@ interface ArticleDao {
 
     // --- суточная квота канала (4.2) ---
 
+    /** Статьи без перевода — для фонового прохода после обновления (5.6). */
+    @Query("SELECT * FROM articles WHERE translated_lang IS NULL ORDER BY published_at DESC LIMIT :limit")
+    suspend fun untranslated(limit: Int): List<ArticleEntity>
+
     @Query("SELECT COUNT(*) FROM articles WHERE feed_id = :feedId AND published_day = :day")
     suspend fun countForFeedDay(feedId: Long, day: Int): Int
 
-    /** Сколько статей канала за день выходит за квоту (показ, а не загрузка). */
+    /**
+     * Сколько статей канала за день выходит за квоту (показ, а не загрузка).
+     *
+     * Ранжирование — ровно как в журнальном запросе: звёзды в квоту не входят и за квоту
+     * не считаются (`is_starred = 0` в обоих местах). `quota <= 0` — без ограничения,
+     * возвращаем 0, а не число всех статей.
+     */
     @Query(
         """
-        SELECT COUNT(*) FROM articles
-        WHERE feed_id = :feedId AND published_day = :day
-          AND id NOT IN (
-              SELECT id FROM articles
-              WHERE feed_id = :feedId AND published_day = :day
-              ORDER BY published_at DESC LIMIT :quota
+        SELECT COUNT(*) FROM articles a
+        WHERE a.feed_id = :feedId AND a.published_day = :day
+          AND a.is_starred = 0
+          AND :quota > 0
+          AND a.id NOT IN (
+              SELECT x.id FROM articles x
+              WHERE x.feed_id = :feedId AND x.published_day = :day
+                AND x.is_starred = 0
+              ORDER BY x.published_at DESC, x.id DESC
+              LIMIT :quota
           )
         """
     )
     suspend fun countOverQuota(feedId: Long, day: Int, quota: Int): Int
+
+    // --- перевод и очистка (этап 4, 6.2) ---
+
+    /** Переведённый заголовок и язык перевода — в articles (колонки уже есть в схеме). */
+    @Query("UPDATE articles SET translated_title = :title, translated_lang = :lang WHERE id = :id")
+    suspend fun setTranslatedTitle(id: Long, title: String?, lang: String)
+
+    /** Переведённый HTML — в article_bodies (колонка translated_html). */
+    @Query("UPDATE article_bodies SET translated_html = :html WHERE article_id = :articleId")
+    suspend fun setTranslatedHtml(articleId: Long, html: String?)
+
+    /** Размер кэша переводов: сколько знаков переведённого HTML лежит в БД. */
+    @Query("SELECT COALESCE(SUM(LENGTH(translated_html)), 0) FROM article_bodies WHERE translated_html IS NOT NULL")
+    suspend fun translatedChars(): Long
+
+    @Query("SELECT COUNT(*) FROM article_bodies WHERE translated_html IS NOT NULL")
+    suspend fun translatedCount(): Int
+
+    /** Очистка кэша переводов: тела и заголовки. */
+    @Query("UPDATE article_bodies SET translated_html = NULL")
+    suspend fun clearTranslatedHtml()
+
+    @Query("UPDATE articles SET translated_title = NULL, translated_lang = NULL")
+    suspend fun clearTranslatedTitles()
 }
 
 /** Служебные запросы схемы (используются в тестах и обслуживании). */

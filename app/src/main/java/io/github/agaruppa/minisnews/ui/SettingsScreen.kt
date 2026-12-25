@@ -63,8 +63,8 @@ private val INTERVALS = listOf(
 )
 
 /**
- * Настройки (3.3, 7): тема, автообновление, обновление при открытии, очистка кэша.
- * Без бэкапа и ИИ — в этом этапе их нет.
+ * Настройки (3.3, 7): тема, автообновление, обновление при открытии, читалка,
+ * ИИ и перевод (5.5, 5.6), очистка кэша. Бэкапа в этом этапе нет.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,6 +178,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+            SectionTitle("ИИ и перевод")
+            AiSettingsSection(app = app, settings = settings, snackbar = snackbar, scope = scope)
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 

@@ -1,6 +1,7 @@
 package io.github.agaruppa.minisnews.ui
 
 import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.ai.TranslateLangs
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.data.db.FeedUnread
@@ -56,6 +57,16 @@ class JournalState(private val app: App) {
             )
         }
         .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Показывать переведённые заголовки в списке (5.6). */
+    val translateTitles: StateFlow<Boolean> = app.settings.settings
+        .map { it.translateTitles }
+        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    /** Язык перевода из настроек — по нему сверяется кэш заголовка. */
+    val translateLang: StateFlow<String> = app.settings.settings
+        .map { TranslateLangs.resolve(it.translateLang) }
+        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), "ru")
 
     val feeds: StateFlow<List<FeedEntity>> = app.feedRepository.feeds
         .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -118,12 +129,19 @@ class JournalState(private val app: App) {
     }
 
     fun refreshAll() {
-        app.appScope.launch { app.refreshManager.refreshAll() }
+        app.appScope.launch {
+            app.refreshManager.refreshAll()
+            // «В фоне после обновления» (5.6): перевести свежие статьи, не блокируя экран.
+            app.translationEngine.afterRefresh()
+        }
     }
 
     /** Обновление выбранной области (3.5): всё, папка или канал. */
     fun refreshScope(scope: RefreshScope) {
-        app.appScope.launch { app.refreshManager.refresh(scope) }
+        app.appScope.launch {
+            app.refreshManager.refresh(scope)
+            app.translationEngine.afterRefresh()
+        }
     }
 
     /** Область обновления по текущему выбору в журнале: папка/канал важнее «всего». */
@@ -142,7 +160,10 @@ class JournalState(private val app: App) {
         if (now - lastAutoRefresh < 60_000) return
         lastAutoRefresh = now
         app.appScope.launch {
-            if (app.settings.current().refreshOnOpen) app.refreshManager.refreshAll()
+            if (app.settings.current().refreshOnOpen) {
+                app.refreshManager.refreshAll()
+                app.translationEngine.afterRefresh()
+            }
         }
     }
 

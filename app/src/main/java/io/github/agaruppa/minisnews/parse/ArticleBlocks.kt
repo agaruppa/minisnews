@@ -56,6 +56,54 @@ object ArticleBlocks {
     fun plainTextFromHtml(html: String?, baseUrl: String? = null): String =
         plainText(fromHtml(html, baseUrl))
 
+    /**
+     * Блоки → HTML (для кэша перевода в article_bodies.translated_html). Текст
+     * экранируется, ссылки и оформление не сохраняются: переведённый текст приходит
+     * от модели простым.
+     */
+    fun toHtml(blocks: List<ArticleBlock>): String {
+        val sb = StringBuilder()
+        for (block in blocks) {
+            when (block) {
+                is ArticleBlock.Heading -> {
+                    val level = block.level.coerceIn(1, 6)
+                    sb.append("<h").append(level).append(">")
+                        .append(escapeHtml(block.runs.joinToString("") { it.text }))
+                        .append("</h").append(level).append(">")
+                }
+
+                is ArticleBlock.Paragraph ->
+                    sb.append("<p>").append(escapeHtml(block.runs.joinToString("") { it.text })).append("</p>")
+
+                is ArticleBlock.Quote ->
+                    sb.append("<blockquote>").append(escapeHtml(block.runs.joinToString("") { it.text }))
+                        .append("</blockquote>")
+
+                is ArticleBlock.ListItem ->
+                    sb.append("<p>").append(escapeHtml(block.runs.joinToString("") { it.text })).append("</p>")
+
+                is ArticleBlock.Image -> {
+                    sb.append("<img src=\"").append(escapeHtml(block.url)).append("\"")
+                    if (!block.alt.isNullOrBlank()) sb.append(" alt=\"").append(escapeHtml(block.alt)).append("\"")
+                    sb.append(">")
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun escapeHtml(text: String): String = buildString(text.length + 8) {
+        for (c in text) {
+            when (c) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                else -> append(c)
+            }
+        }
+    }
+
     private fun collect(container: Element, baseUrl: String?, out: MutableList<ArticleBlock>) {
         for (child in container.children()) {
             val tag = child.tagName().lowercase()

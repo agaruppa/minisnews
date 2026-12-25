@@ -1,0 +1,242 @@
+package io.github.agaruppa.minisnews.ai
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import io.github.agaruppa.minisnews.data.FeedRepository
+import io.github.agaruppa.minisnews.data.SettingsRepository
+import io.github.agaruppa.minisnews.data.db.AppDatabase
+import io.github.agaruppa.minisnews.parse.FeedFormat
+import io.github.agaruppa.minisnews.parse.ParsedFeed
+import io.github.agaruppa.minisnews.parse.ParsedItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Движок перевода и очистки (5.5, 5.6, 6.4) целиком, но на локальном HTTP-сервере:
+ * кэш (второй вызов не ходит в сеть), битый JSON → один повтор → отказ, дневной лимит
+ * символов, пропуск статьи на том же языке.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TranslationEngineTest {
+
+    private lateinit var db: AppDatabase
+    private lateinit var repo: FeedRepository
+    private lateinit var settings: SettingsRepository
+    private lateinit var engine: TranslationEngine
+    private lateinit var server: HttpServer
+
+    private val hits = AtomicInteger(0)
+    private val answers = ArrayDeque<String>()
+    private var httpStatus = 200
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val client = AiClient(OkHttpClient(), retryPauseMs = 1L)
+
+    private var articleId = 0L
+    private val base: String get() = "http://127.0.0.1:${server.address.port}"
+
+    private val sourceHtml = "<p>Apple rewrote notifications in iOS and explained why users need this change.</p>" +
+        "<p>The company says the update will roll out to all users by the end of the month.</p>"
+
+    private val goodAnswer = """
+        {"title":"Apple переписала уведомления","blocks":[
+          {"type":"text","text":"Apple переписала уведомления в iOS и объяснила, зачем это нужно."},
+          {"type":"text","text":"Компания говорит, что обновление выйдет для всех до конца месяца."}],
+         "keep_images":[]}
+    """.trimIndent()
+
+    @Before
+    fun setUp() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        repo = FeedRepository(db)
+        settings = SettingsRepository(context)
+
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex: HttpExchange ->
+            hits.incrementAndGet()
+            val answer = if (answers.isEmpty()) goodAnswer else answers.removeFirst()
+            val payload = if (httpStatus == 200) {
+                JSONObject().put(
+                    "choices",
+                    JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", answer))),
+                ).toString()
+            } else {
+                """{"error":{"message":"nope"}}"""
+            }
+            val bytes = payload.toByteArray()
+            ex.sendResponseHeaders(httpStatus, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+
+        engine = TranslationEngine(repo, settings, client, scope)
+
+        val feedId = repo.addFeed("https://example.org/rss", "Канал")
+        repo.saveParsedFeed(
+            feedId,
+            ParsedFeed(
+                format = FeedFormat.RSS2,
+                title = "Канал",
+                siteUrl = null,
+                items = listOf(
+                    ParsedItem(
+                        guid = "g-1",
+                        title = "Apple rewrote notifications in iOS",
+                        url = "https://example.org/a-1",
+                        author = null,
+                        publishedAt = 1_700_000_000_000L,
+                        summary = "Apple rewrote notifications in iOS and explained why.",
+                        contentHtml = sourceHtml,
+                        imageUrl = null,
+                    ),
+                ),
+            ),
+            etag = null, lastModified = null, now = 1_700_000_000_000L,
+        )
+        articleId = repo.journal(false, false, null, null, 10).first().first().id
+
+        settings.setAiProvider("custom")
+        settings.setAiBaseUrl(base)
+        settings.setAiModel("test-model")
+        settings.setAiApiKey("test-key")
+        settings.setTranslateLang("ru")
+        settings.setTranslateScope(TranslateScopeKind.FOREIGN.id)
+        settings.setTranslateLimitChars(0)
+        settings.setCleanArticles(true)
+    }
+
+    @After
+    fun tearDown() {
+        server.stop(0)
+        db.close()
+    }
+
+    @Test
+    fun translatesSavesToCacheAndSecondCallDoesNotHitNetwork() = runBlocking {
+        val first = engine.translate(articleId)
+        assertTrue("ожидали Done, получили $first", first is TranslateOutcome.Done)
+        first as TranslateOutcome.Done
+        assertFalse("первый раз — не из кэша", first.cached)
+        assertEquals("Apple переписала уведомления", first.title)
+        assertEquals(2, first.blocks.size)
+        assertEquals("один запрос к провайдеру", 1, hits.get())
+
+        val article = repo.article(articleId)!!
+        assertEquals("Apple переписала уведомления", article.translatedTitle)
+        assertEquals("ru", article.translatedLang)
+        val html = repo.body(articleId)!!.translatedHtml
+        assertTrue("перевод лежит в article_bodies: $html", html!!.contains("<p>"))
+
+        val second = engine.translate(articleId) as TranslateOutcome.Done
+        assertTrue("второй вызов из кэша", second.cached)
+        assertEquals("повторно токены не тратятся", 0, second.chars)
+        assertEquals("в сеть не ходили", 1, hits.get())
+    }
+
+    @Test
+    fun forceRetranslatesIgnoringCache() = runBlocking {
+        engine.translate(articleId)
+        val again = engine.translate(articleId, force = true) as TranslateOutcome.Done
+        assertFalse(again.cached)
+        assertEquals(2, hits.get())
+    }
+
+    @Test
+    fun brokenJsonRetriedOnceThenFails() = runBlocking {
+        answers.addAll(listOf("Извините, не могу помочь.", "И снова не JSON"))
+        val r = engine.translate(articleId)
+        assertTrue("ожидали отказ, получили $r", r is TranslateOutcome.Failed)
+        assertEquals("ровно один повтор", 2, hits.get())
+        assertTrue((r as TranslateOutcome.Failed).message.contains("не JSON"))
+        assertTrue("кэш не заполнен", repo.translationCacheSize().first == 0)
+    }
+
+    @Test
+    fun brokenJsonRetriedOnceThenSucceeds() = runBlocking {
+        answers.add("не JSON")
+        answers.add(goodAnswer)
+        val r = engine.translate(articleId)
+        assertTrue("ожидали Done, получили $r", r is TranslateOutcome.Done)
+        assertEquals(2, hits.get())
+    }
+
+    @Test
+    fun dailyLimitSkipsTranslationWithoutNetwork() = runBlocking {
+        settings.setTranslateLimitChars(10)
+        val r = engine.translate(articleId)
+        assertTrue("ожидали пропуск, получили $r", r is TranslateOutcome.Skipped)
+        assertTrue((r as TranslateOutcome.Skipped).reason.contains("лимит"))
+        assertEquals("в сеть не ходили", 0, hits.get())
+    }
+
+    @Test
+    fun successfulTranslationChargesDailyUsage() = runBlocking {
+        val before = settings.translationUsage(todayKey())
+        val done = engine.translate(articleId) as TranslateOutcome.Done
+        assertTrue("списаны знаки", done.chars > 50)
+        val after = settings.translationUsage(todayKey())
+        assertEquals("списано ровно столько, сколько отправлено", done.chars, after.chars - before.chars)
+        assertEquals("один запрос к модели", 1, after.requests - before.requests)
+    }
+
+    @Test
+    fun articleAlreadyInTargetLanguageIsSkipped() = runBlocking {
+        settings.setTranslateLang("en")
+        val r = engine.translate(articleId)
+        assertTrue("ожидали пропуск, получили $r", r is TranslateOutcome.Skipped)
+        assertEquals(0, hits.get())
+    }
+
+    @Test
+    fun notConfiguredGivesFailureWithoutNetwork() = runBlocking {
+        settings.setAiApiKey("")
+        val r = engine.translate(articleId) as TranslateOutcome.Failed
+        assertTrue(r.message.contains("не настроен"))
+        assertEquals(0, hits.get())
+    }
+
+    @Test
+    fun badKeyFromProviderSurfacesAsFailure() = runBlocking {
+        httpStatus = 401
+        val r = engine.translate(articleId) as TranslateOutcome.Failed
+        assertTrue("сообщение про ключ: ${r.message}", r.message.contains("401"))
+    }
+
+    @Test
+    fun clearCacheRemovesTranslations() = runBlocking {
+        engine.translate(articleId)
+        assertEquals(1, repo.translationCacheSize().first)
+        assertEquals(1, repo.clearTranslationCache())
+        assertEquals(0, repo.translationCacheSize().first)
+        assertTrue(repo.translationCacheSize().second == 0L)
+        val article = repo.article(articleId)!!
+        assertTrue(article.translatedTitle == null && article.translatedLang == null)
+    }
+
+    private fun todayKey(): Int {
+        val d = java.time.LocalDate.now()
+        return d.year * 10000 + d.monthValue * 100 + d.dayOfMonth
+    }
+}

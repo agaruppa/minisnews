@@ -157,6 +157,10 @@ data class ArticleCard(
     val isStarred: Boolean,
     val summary: String?,
     val imageUrl: String?,
+    /** Переведённый заголовок (этап 4); null — перевода нет. */
+    val translatedTitle: String? = null,
+    /** Язык перевода заголовка (код вида «ru»); null — перевода нет. */
+    val translatedLang: String? = null,
 )
 
 /** Счётчик непрочитанных по каналу. */

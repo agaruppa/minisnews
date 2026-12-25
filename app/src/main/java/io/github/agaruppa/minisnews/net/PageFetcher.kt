@@ -1,6 +1,7 @@
 package io.github.agaruppa.minisnews.net
 
 import io.github.agaruppa.minisnews.parse.FeedCharsets
+import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -45,6 +46,9 @@ class PageFetcher(private val client: OkHttpClient) {
                 val html = String(bytes, charset)
                 Result.Ok(html, response.request.url.toString(), charset.name())
             }
+        } catch (e: CancellationException) {
+            // отмена корутины — не ошибка загрузки: пробрасываем наверх
+            throw e
         } catch (e: IOException) {
             Result.Failure("Сеть: ${e.message ?: e.javaClass.simpleName}")
         } catch (e: Exception) {

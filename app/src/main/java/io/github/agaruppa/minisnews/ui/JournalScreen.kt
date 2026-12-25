@@ -80,6 +80,8 @@ fun JournalScreen(
     val unreadByFeed by state.unreadByFeed.collectAsStateWithLifecycle()
     val unreadTotal by state.unreadTotal.collectAsStateWithLifecycle()
     val refresh by state.refresh.collectAsStateWithLifecycle()
+    val titlesOn by state.translateTitles.collectAsStateWithLifecycle()
+    val targetLang by state.translateLang.collectAsStateWithLifecycle()
     // Сброс фильтра при удалении выбранного канала/папки: собирается, пока экран в композиции.
     state.selectionGuard.collectAsStateWithLifecycle()
     var scopeMenu by remember { mutableStateOf(false) }
@@ -283,6 +285,7 @@ fun JournalScreen(
                             is JournalRow.Card -> {
                                 ArticleRow(
                                     card = row.card,
+                                    showTranslated = titlesOn && row.card.translatedLang == targetLang,
                                     onClick = { onOpenArticle(row.card.id) },
                                     onToggleRead = { state.toggleRead(row.card) },
                                     onToggleStar = { state.toggleStar(row.card) },

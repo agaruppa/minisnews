@@ -172,4 +172,15 @@ class FullTextServiceTest {
         val outcome = service.load(articleId)
         assertTrue(outcome is FullTextService.Outcome.NoUrl)
     }
+
+    @Test
+    fun reopenReadsFromDbWithoutNetwork() = runBlocking {
+        // Замечание приёмки этапа 3: отдельный тест на повторное открытие.
+        val articleId = seedFeed("${base()}/article.html")
+        assertTrue(service.load(articleId) is FullTextService.Outcome.Ok)
+        assertEquals("первый вызов сходил в сеть", 1, articleRequests)
+        val again = service.load(articleId)
+        assertTrue(again is FullTextService.Outcome.Ok)
+        assertEquals("повторное открытие берёт из БД, в сеть не ходит", 1, articleRequests)
+    }
 }

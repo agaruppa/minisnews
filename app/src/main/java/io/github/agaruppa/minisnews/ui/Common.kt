@@ -96,6 +96,8 @@ fun ArticleRow(
     onToggleRead: () -> Unit,
     onToggleStar: () -> Unit,
     showDay: Boolean = false,
+    /** Показывать переведённый заголовок вместо оригинала (этап 4, 5.6). */
+    showTranslated: Boolean = false,
 ) {
     Surface(
         color = if (card.isRead) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -110,7 +112,9 @@ fun ArticleRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = card.title?.takeIf { it.isNotBlank() } ?: "(без заголовка)",
+                    text = (if (showTranslated) card.translatedTitle?.takeIf { it.isNotBlank() } else null)
+                        ?: card.title?.takeIf { it.isNotBlank() }
+                        ?: "(без заголовка)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (card.isRead) FontWeight.Normal else FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,

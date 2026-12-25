@@ -1,6 +1,8 @@
 package io.github.agaruppa.minisnews
 
 import android.app.Application
+import io.github.agaruppa.minisnews.ai.AiClient
+import io.github.agaruppa.minisnews.ai.TranslationEngine
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.FullTextService
 import io.github.agaruppa.minisnews.data.SettingsRepository
@@ -48,6 +50,10 @@ class App : Application() {
         private set
     lateinit var themeRepository: ThemeRepository
         private set
+    lateinit var aiClient: AiClient
+        private set
+    lateinit var translationEngine: TranslationEngine
+        private set
 
     /** Долгоживущая область для фоновых работ, не привязанных к экрану. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -64,6 +70,10 @@ class App : Application() {
         pageFetcher = PageFetcher(http)
         fullTextService = FullTextService(feedRepository, pageFetcher)
         refreshManager = RefreshManager(feedRepository, fetcher, parser)
+        // ИИ-перевод и очистка (этап 4): свой клиент с длинным таймаутом чтения —
+        // перевод большой статьи идёт десятки секунд.
+        aiClient = AiClient(http)
+        translationEngine = TranslationEngine(feedRepository, settings, aiClient, appScope)
         themeRepository = ThemeRepository(this, settings, LauncherThemeReader(this), appScope)
         themeRepository.start()
 

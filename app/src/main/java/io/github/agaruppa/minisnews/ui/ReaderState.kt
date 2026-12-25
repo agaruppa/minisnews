@@ -1,6 +1,8 @@
 package io.github.agaruppa.minisnews.ui
 
 import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.ai.TranslateOutcome
+import io.github.agaruppa.minisnews.ai.TranslateWhen
 import io.github.agaruppa.minisnews.data.FullTextService
 import io.github.agaruppa.minisnews.parse.ArticleBlock
 import io.github.agaruppa.minisnews.parse.ArticleBlocks
@@ -33,6 +35,27 @@ data class ReaderUi(
     val fullTextError: String? = null,
     /** Кнопку «Загрузить полный текст» есть смысл показывать. */
     val canLoadFullText: Boolean = false,
+
+    // --- перевод и ИИ-очистка (этап 4) ---
+    /** Переведённый заголовок (кэш статьи). */
+    val translatedTitle: String? = null,
+    /** Язык перевода в кэше. */
+    val translatedLang: String? = null,
+    /** Переведённые блоки (кэш статьи). */
+    val translatedBlocks: List<ArticleBlock> = emptyList(),
+    /** Что показывать: false — оригинал, true — перевод. */
+    val showTranslation: Boolean = false,
+    /** Перевод уже есть (кэш или свежий). */
+    val hasTranslation: Boolean = false,
+    val translating: Boolean = false,
+    /** Ошибка перевода (показывается в читалке). */
+    val translateError: String? = null,
+    /** Короткое уведомление: «Готово», «Битый JSON — показан оригинал» и т. п. */
+    val translateNotice: String? = null,
+    /** «Когда переводить» из настроек — от него зависит автозапуск. */
+    val translateWhen: String = TranslateWhen.BUTTON.id,
+    /** «Очищать статьи» — подпись кнопки перевода. */
+    val cleanArticles: Boolean = true,
 )
 
 /**
@@ -77,14 +100,35 @@ class ReaderState(private val app: App, private val articleId: Long) {
                 contentLoaded = article.contentLoaded,
                 canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
             )
+            val settings = app.settings.current()
+            val cachedHtml = body?.translatedHtml?.takeIf { it.isNotBlank() }
+            val translatedBlocks = if (cachedHtml != null) {
+                withContext(Dispatchers.Default) { ArticleBlocks.fromHtml(cachedHtml, article.url) }
+            } else {
+                emptyList()
+            }
+            val hasTranslation = translatedBlocks.isNotEmpty()
+            _ui.update {
+                it.copy(
+                    translatedTitle = article.translatedTitle,
+                    translatedLang = article.translatedLang,
+                    translatedBlocks = translatedBlocks,
+                    hasTranslation = hasTranslation,
+                    showTranslation = hasTranslation,
+                    translateWhen = settings.translateWhen,
+                    cleanArticles = settings.cleanArticles,
+                )
+            }
             if (!article.isRead) {
                 app.feedRepository.setRead(articleId, true)
                 _ui.update { it.copy(isRead = true) }
             }
+            // «При открытии» — переводим сразу, если перевода ещё нет (5.6).
+            if (!hasTranslation && settings.translateWhen == TranslateWhen.ON_OPEN.id) {
+                translate()
+            }
             // Автозагрузка полного текста — только если включена в настройках (по умолчанию выкл).
-            if (!article.contentLoaded && !article.url.isNullOrBlank() &&
-                app.settings.current().autoloadFullText
-            ) {
+            if (!article.contentLoaded && !article.url.isNullOrBlank() && settings.autoloadFullText) {
                 loadFullText()
             }
         }
@@ -130,6 +174,53 @@ class ReaderState(private val app: App, private val articleId: Long) {
                 plainFallback = body?.contentText?.takeIf { blocks.isEmpty() && it.isNotBlank() },
             )
         }
+    }
+
+    /**
+     * «Перевести» / «Перевести и очистить» (этап 4). Результат ложится в кэш статьи,
+     * повторный вызов токенов не тратит. Битый JSON — один повтор, потом оригинал
+     * с коротким уведомлением, без падения.
+     */
+    fun translate(force: Boolean = false) {
+        if (_ui.value.translating) return
+        _ui.update { it.copy(translating = true, translateError = null, translateNotice = null) }
+        app.appScope.launch {
+            when (val outcome = app.translationEngine.translate(articleId, force)) {
+                is TranslateOutcome.Done -> _ui.update {
+                    it.copy(
+                        translating = false,
+                        translatedTitle = outcome.title,
+                        translatedBlocks = outcome.blocks,
+                        hasTranslation = true,
+                        showTranslation = true,
+                        translateError = null,
+                        translateNotice = when {
+                            outcome.cached -> "Перевод взят из кэша"
+                            outcome.cleaned -> "Готово: перевод и очистка, ${outcome.chars} знаков"
+                            else -> "Готово: перевод, ${outcome.chars} знаков"
+                        },
+                    )
+                }
+
+                is TranslateOutcome.Failed -> _ui.update {
+                    it.copy(
+                        translating = false,
+                        translateError = outcome.message,
+                        translateNotice = outcome.message,
+                    )
+                }
+
+                is TranslateOutcome.Skipped -> _ui.update {
+                    it.copy(translating = false, translateError = null, translateNotice = outcome.reason)
+                }
+            }
+        }
+    }
+
+    /** Переключатель «оригинал ↔ перевод» — доступен всегда, когда перевод есть. */
+    fun toggleTranslation() {
+        if (!_ui.value.hasTranslation) return
+        _ui.update { it.copy(showTranslation = !it.showTranslation) }
     }
 
     fun toggleStar() {

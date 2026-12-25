@@ -185,4 +185,18 @@ class QuotaJournalTest {
         assertEquals(2, titles.count { it!!.startsWith("А вчерашняя") })
         assertEquals(2, titles.count { it!!.startsWith("А ") && !it.startsWith("А вчерашняя") })
     }
+
+    @Test
+    fun countOverQuotaRanksLikeJournalAndZeroQuotaGivesZero() = runBlocking {
+        // Замечание приёмки этапа 3: ранжирование как в журнале (звёзды вне квоты),
+        // при quota=0 — 0, а не число всех статей.
+        val (a, _) = seed()
+        repo.setDailyQuota(a, 2)
+        val starred = repo.journal(false, false, a, null, 300, ignoreQuota = true).first()
+            .first { it.title == "А пятая" }
+        repo.setStarred(starred.id, true)
+
+        assertEquals("quota=0 — без ограничения, за квотой 0", 0, repo.countOverQuota(a, day, 0))
+        assertEquals("за квотой 2: две свежие заняли места, звезда не в счёт", 2, repo.countOverQuota(a, day, 2))
+    }
 }

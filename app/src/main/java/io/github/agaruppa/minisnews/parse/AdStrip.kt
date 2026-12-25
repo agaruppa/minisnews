@@ -474,11 +474,34 @@ object AdStrip {
     private fun leadingParagraph(root: Element): Element? =
         root.select("p").firstOrNull { it.text().trim().length >= 40 }
 
+    /**
+     * Настоящий рекламный/подписной контейнер: в классе или id есть рекламный токен либо
+     * внутри форма, кнопка, фрейм. Такую обёртку лида сносим даже с лидом внутри — иначе
+     * блок «подпишитесь на рассылку» с формой навсегда останется в статье.
+     */
+    private fun looksLikeAdContainer(el: Element): Boolean {
+        val marks = (el.className() + " " + el.id()).trim()
+        if (marks.isNotEmpty()) {
+            for (token in listOf(AD_TOKEN, PREFERRED_SOURCE_TOKEN, RELATED_TOKEN, SUBSCRIPTION_TOKEN, SHARE_TOKEN)) {
+                if (token.containsMatchIn(marks)) return true
+            }
+        }
+        return el.selectFirst("form, button, iframe, aside") != null
+    }
+
     private fun isProtected(el: Element, lead: Element?): Boolean {
         if (lead == null) return false
         if (el === lead) return true
+        // Ближайший предок лида — его обёртка. Сносить её нельзя независимо от длины
+        // текста: иначе короткий лид (≤200 знаков) исчезает вместе с обёрткой-рекламой.
+        if (lead.parent() === el) {
+            // Обёртка лида защищена независимо от длины текста, кроме одного случая:
+            // это настоящий рекламный/подписной контейнер и внутри нет статьи (>200 знаков).
+            return !looksLikeAdContainer(el) || el.text().length > 200
+        }
         if (el.select("p").any { it === lead }) {
-            // предок, в котором лежит вводный абзац: сносим только если это явно мелкая обвязка
+            // более дальний предок, в котором лежит вводный абзац: сносим только если
+            // это явно мелкая обвязка (в ней кроме лида почти ничего нет)
             return el.text().length > 200
         }
         return false
