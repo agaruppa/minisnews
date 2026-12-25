@@ -79,6 +79,8 @@ fun JournalScreen(
     val unreadByFeed by state.unreadByFeed.collectAsStateWithLifecycle()
     val unreadTotal by state.unreadTotal.collectAsStateWithLifecycle()
     val refresh by state.refresh.collectAsStateWithLifecycle()
+    // Сброс фильтра при удалении выбранного канала/папки: собирается, пока экран в композиции.
+    state.selectionGuard.collectAsStateWithLifecycle()
     var scopeMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { state.refreshOnOpen() }

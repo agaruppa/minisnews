@@ -96,9 +96,11 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties   # файл в git не поп�
 sh tools/test.sh
 ```
 
-- на Mac (`uname = Darwin`) — гоняет `./gradlew :app:testDebugUnitTest` в текущем каталоге;
+- на Mac (`uname = Darwin`) — гоняет `./gradlew :app:testDebugUnitTest --rerun-tasks` в текущем
+  каталоге, ssh не нужен;
 - на другой машине — синхронизирует дерево в `~/projects/minisnews` на Mac (rsync) и запускает
-  тесты там по ssh;
+  тесты там по ssh; на вызывающей машине нужен ssh-алиас `mac` (или переменная
+  `MINISNEWS_REMOTE=<user>@<host>`), см. `host=` в `build-kit.conf`;
 - коды возврата: `0` — падений нет, `1` — есть падения, `2` — инфраструктурная ошибка,
   `3` — тестов нет;
 - последняя строка вывода — сводка вида

@@ -27,13 +27,6 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
-if [ -z "${ROOT:-}" ] || [ ! -f "$ROOT/gradlew" ]; then
-  echo "не найден корень репозитория (нет gradlew рядом с tools/test.sh)"
-  echo "TESTS project=minisnews host=mac ok=0 fail=0 xfail=0 skip=0 total=0 rc=2 dur=0s version=- apk=-"
-  exit 2
-fi
-cd "$ROOT" || exit 2
-
 CONF="$ROOT/build-kit.conf"
 
 # conf_get <ключ> <значение по умолчанию> — читает key=value из build-kit.conf
@@ -52,11 +45,22 @@ conf_get() {
   fi
 }
 
+# name/host берём из build-kit.conf (или значений по умолчанию) ещё до проверки корня,
+# чтобы итоговая строка и в аварийной ветке была с настоящими project/host.
 NAME=$(conf_get name minisnews)
 REMOTE=$(conf_get host mac)
+[ -n "${MINISNEWS_REMOTE:-}" ] && REMOTE="$MINISNEWS_REMOTE"
+
+if [ -z "${ROOT:-}" ] || [ ! -f "$ROOT/gradlew" ]; then
+  echo "не найден корень репозитория (нет gradlew рядом с tools/test.sh)"
+  printf 'TESTS project=%s host=%s ok=0 fail=0 xfail=0 skip=0 total=0 rc=2 dur=0s version=- apk=-\n' \
+    "$NAME" "$REMOTE"
+  exit 2
+fi
+cd "$ROOT" || exit 2
+
 WORKDIR=$(conf_get workdir '~/projects/minisnews')
 ARTIFACT=$(conf_get artifact app/build/outputs/apk/debug/app-debug.apk)
-[ -n "${MINISNEWS_REMOTE:-}" ] && REMOTE="$MINISNEWS_REMOTE"
 
 RES_DIR="app/build/test-results/testDebugUnitTest"
 KF_FILE="$ROOT/tools/known-failures.txt"
@@ -103,7 +107,7 @@ summary() {
 }
 
 run_local() {
-  HOST_TAG="mac"
+  HOST_TAG="$REMOTE"
   APK_SHA=$(sha256_of "$ARTIFACT")
 
   if [ ! -x ./gradlew ]; then
@@ -125,8 +129,9 @@ run_local() {
 
   rm -rf "$RES_DIR"
 
-  echo "== $ROOT: ./gradlew :app:testDebugUnitTest"
-  ./gradlew :app:testDebugUnitTest --console=plain
+  echo "== $ROOT: ./gradlew :app:testDebugUnitTest --rerun-tasks"
+  # --rerun-tasks: без него Gradle отдаёт :app:testDebugUnitTest FROM-CACHE и dur врёт.
+  ./gradlew :app:testDebugUnitTest --rerun-tasks --console=plain
   GRC=$?
 
   set -- "$RES_DIR"/*.xml
@@ -185,7 +190,7 @@ run_local() {
         close(KF)
       }
     }
-    /<testsuite / {
+    /^[ \t]*<testsuite[ \t]/ {
       v = attr($0, "tests");    if (v != "") tests += v
       v = attr($0, "failures"); if (v != "") failures += v
       v = attr($0, "errors");   if (v != "") errors += v

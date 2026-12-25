@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.db.ArticleCard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -55,6 +56,7 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
         if (q.length < 2) {
             results = emptyList()
             searched = false
+            busy = false
             return@LaunchedEffect
         }
         delay(250)
@@ -62,6 +64,9 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
         runCatching { app.feedRepository.search(q, 200) }
             .onSuccess { results = it }
             .onFailure { e ->
+                // Отмена корутины (быстрый набор, уход с экрана) — не ошибка поиска:
+                // пробрасываем дальше и не трогаем ни results, ни error.
+                if (e is CancellationException) throw e
                 // Ошибку поиска не глотаем: показываем текст пользователю.
                 results = emptyList()
                 error = e.message?.takeIf { m -> m.isNotBlank() }

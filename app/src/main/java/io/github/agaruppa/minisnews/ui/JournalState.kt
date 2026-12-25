@@ -11,8 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -73,25 +73,28 @@ class JournalState(private val app: App) {
 
     private var lastAutoRefresh = 0L
 
-    init {
-        // Удалили канал или папку, выбранные в фильтре, — сбрасываем выбор на «Все каналы».
-        app.feedRepository.feeds
-            .onEach { list ->
-                val id = _query.value.feedId
-                if (id != null && list.none { it.id == id }) {
-                    _query.update { it.copy(feedId = null, limit = PAGE) }
-                }
+    /**
+     * Сброс выбора фильтра: удалили канал или папку, выбранные в фильтре, — возвращаем «Все каналы».
+     * Живёт только пока есть подписчик (WhileSubscribed): собирается в JournalScreen через
+     * collectAsStateWithLifecycle и отменяется вместе с композицией, а не висит в app.appScope.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectionGuard: StateFlow<Unit> = combine(
+        app.feedRepository.feeds,
+        app.feedRepository.folders,
+    ) { list, folders -> list to folders }
+        .onEach { (list, folders) ->
+            val feedId = _query.value.feedId
+            if (feedId != null && list.none { it.id == feedId }) {
+                _query.update { it.copy(feedId = null, limit = PAGE) }
             }
-            .launchIn(app.appScope)
-        app.feedRepository.folders
-            .onEach { list ->
-                val id = _query.value.folderId
-                if (id != null && list.none { it.id == id }) {
-                    _query.update { it.copy(folderId = null, limit = PAGE) }
-                }
+            val folderId = _query.value.folderId
+            if (folderId != null && folders.none { it.id == folderId }) {
+                _query.update { it.copy(folderId = null, limit = PAGE) }
             }
-            .launchIn(app.appScope)
-    }
+        }
+        .map { Unit }
+        .stateIn(app.appScope, SharingStarted.WhileSubscribed(5_000), Unit)
 
     fun setFilter(filter: JournalFilter) = _query.update {
         it.copy(filter = filter, limit = PAGE)
@@ -107,9 +110,10 @@ class JournalState(private val app: App) {
 
     /** Подгрузка старых при прокрутке (без Paging): LIMIT растёт шагами до потолка. */
     fun loadMore() {
-        val q = _query.value
-        if (q.limit >= MAX_LIMIT) return
-        _query.value = q.copy(limit = minOf(MAX_LIMIT, q.limit + PAGE))
+        _query.update { q ->
+            if (q.limit >= MAX_LIMIT) q
+            else q.copy(limit = minOf(MAX_LIMIT, q.limit + PAGE))
+        }
     }
 
     fun refreshAll() {
