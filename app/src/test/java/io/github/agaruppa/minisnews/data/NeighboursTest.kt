@@ -18,7 +18,7 @@ class NeighboursTest {
     fun firstArticleHasNoPrevious() {
         val n = neighboursOf(ids, 10L)
         assertNull(n.previous)
-        assertEquals(30L, n.next)
+        assertEquals(20L, n.next)
     }
 
     @Test
