@@ -15,6 +15,7 @@ import io.github.agaruppa.minisnews.theme.ThemeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -58,10 +59,13 @@ class App : Application() {
         themeRepository = ThemeRepository(this, settings, LauncherThemeReader(this), appScope)
         themeRepository.start()
 
+        // Перепланирование только при реальной смене настроек (distinctUntilChanged).
         appScope.launch {
-            settings.settings.collect { s ->
-                RefreshWorker.schedule(this@App, s.refreshIntervalMinutes, s.wifiOnly)
-            }
+            settings.settings
+                .distinctUntilChanged()
+                .collect { s ->
+                    RefreshWorker.schedule(this@App, s.refreshIntervalMinutes, s.wifiOnly)
+                }
         }
     }
 }

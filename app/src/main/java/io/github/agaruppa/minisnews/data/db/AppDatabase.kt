@@ -9,11 +9,12 @@ import androidx.room.migration.Migration
 /**
  * База Minis News (6.2), версия схемы 1.
  *
- * Заложено с запасом под этап 2:
- * - `article_bodies.content_text` — под FTS4 (unicode61) `articles_fts`;
- * - индексы под квоту/журнал (`feed_id, published_day, published_at`), прочитанное, звёзды, url;
- * - схема экспортируется в `app/schemas` (room.schemaLocation), миграции — через [MIGRATIONS].
+ * Состав:
+ * - `folders`, `feeds`, `articles`, `article_bodies` — данные (6.2);
+ * - `articles_fts` — FTS4 `unicode61` по `title` и `content_text` (rowid = articles.id);
+ * - индексы под квоту/журнал (`feed_id, published_day, published_at`), прочитанное, звёзды, url.
  *
+ * Схема экспортируется в `app/schemas` (room.schemaLocation), миграции — через [MIGRATIONS].
  * Миграции только добавляем в конец списка; destructive fallback не включаем.
  */
 @Database(
@@ -22,6 +23,7 @@ import androidx.room.migration.Migration
         FeedEntity::class,
         ArticleEntity::class,
         ArticleBodyEntity::class,
+        ArticleFtsEntity::class,
     ],
     version = 1,
     exportSchema = true,

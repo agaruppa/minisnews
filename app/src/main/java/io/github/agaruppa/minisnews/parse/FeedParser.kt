@@ -1,6 +1,7 @@
 package io.github.agaruppa.minisnews.parse
 
 import android.util.Xml
+import kotlinx.coroutines.CancellationException
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 import java.net.URI
@@ -37,8 +38,10 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
             val cleaned = XmlSanitizer.sanitize(text, aggressive)
             try {
                 return parseText(cleaned, baseUrl)
-            } catch (t: Throwable) {
-                if (firstError == null) firstError = t
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (firstError == null) firstError = e
             }
         }
         throw FeedParseException(
@@ -141,15 +144,17 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                     if (v.isNotEmpty()) item.content = v
                 }
             }
-            "media:content", "media:thumbnail", "media:group" -> {
+            "media:content", "media:thumbnail" -> {
                 val url = parser.getAttributeValue(null, "url")
                 val type = parser.getAttributeValue(null, "type")
                 val medium = parser.getAttributeValue(null, "medium")
                 if (!url.isNullOrBlank() && (medium == "image" || type == null || type.startsWith("image"))) {
                     item.imageUrl = item.imageUrl ?: item.resolve(url)
                 }
-                if (raw == "media:group") skip(parser) else skip(parser)
+                skip(parser)
             }
+            // media:group — контейнер: картинка лежит во вложенных media:content/media:thumbnail
+            "media:group" -> readMediaGroup(parser, item)
             "enclosure" -> {
                 val url = parser.getAttributeValue(null, "url")
                 val type = parser.getAttributeValue(null, "type")
@@ -186,6 +191,32 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                     skip(parser)
                 }
                 else -> skip(parser)
+            }
+        }
+    }
+
+    /** Разбор `<media:group>`: берём первую картинку из вложенных content/thumbnail. */
+    private fun readMediaGroup(parser: XmlPullParser, item: ItemBuilder) {
+        var depth = 1
+        while (depth > 0) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> {
+                    depth++
+                    val local = parser.name?.lowercase()?.substringAfterLast(':').orEmpty()
+                    if (local == "content" || local == "thumbnail") {
+                        val url = parser.getAttributeValue(null, "url")
+                        val type = parser.getAttributeValue(null, "type")
+                        val medium = parser.getAttributeValue(null, "medium")
+                        if (!url.isNullOrBlank() &&
+                            (medium == "image" || type == null || type.startsWith("image"))
+                        ) {
+                            item.imageUrl = item.imageUrl ?: item.resolve(url)
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> depth--
+                XmlPullParser.END_DOCUMENT -> return
+                else -> {}
             }
         }
     }
@@ -325,7 +356,7 @@ object Urls {
             if (!baseUri.isAbsolute) return h
             val resolved = baseUri.resolve(h)
             resolved.toString()
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             val root = base.substringBefore("://").let { scheme ->
                 val rest = base.substringAfter("://")
                 val host = rest.substringBefore('/')

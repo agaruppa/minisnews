@@ -21,6 +21,8 @@ data class AppSettings(
     val refreshOnOpen: Boolean = true,
     /** launcher — тема из Minis Launcher; system — по системе; light/dark — вручную. */
     val themeMode: String = "launcher",
+    /** Очистка кэша: статьи старше стольких дней (0 — не чистить). */
+    val cleanupDays: Int = 30,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "minisnews_settings")
@@ -32,6 +34,7 @@ class SettingsRepository(private val context: Context) {
         val WIFI_ONLY = booleanPreferencesKey("refresh_wifi_only")
         val REFRESH_ON_OPEN = booleanPreferencesKey("refresh_on_open")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val CLEANUP_DAYS = intPreferencesKey("cleanup_days")
 
         // Кэш темы лончера (контракт темы, п. 5): строка палитры, время записи, маска ночи.
         val LAUNCHER_THEME = stringPreferencesKey("launcher_theme")
@@ -45,6 +48,7 @@ class SettingsRepository(private val context: Context) {
             wifiOnly = p[Keys.WIFI_ONLY] ?: false,
             refreshOnOpen = p[Keys.REFRESH_ON_OPEN] ?: true,
             themeMode = p[Keys.THEME_MODE] ?: "launcher",
+            cleanupDays = p[Keys.CLEANUP_DAYS] ?: 30,
         )
     }
 
@@ -66,6 +70,10 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode }
     }
 
+    suspend fun setCleanupDays(days: Int) {
+        context.dataStore.edit { it[Keys.CLEANUP_DAYS] = days }
+    }
+
     // --- кэш темы лончера ---
 
     suspend fun launcherTheme(): String? = context.dataStore.data.map { it[Keys.LAUNCHER_THEME] }.first()
@@ -77,6 +85,18 @@ class SettingsRepository(private val context: Context) {
     suspend fun writeLauncherTheme(value: String, at: Long, nightMask: Int) {
         context.dataStore.edit {
             it[Keys.LAUNCHER_THEME] = value
+            it[Keys.LAUNCHER_THEME_AT] = at
+            it[Keys.LAUNCHER_THEME_NIGHT] = nightMask
+        }
+    }
+
+    /**
+     * Отметка «провайдер лончера опрошен, палитры нет»: значение палитры не пишем,
+     * но время проверки и маска ночи обновляются — чтобы не опрашивать провайдер на каждый
+     * пересчёт темы, когда лончера нет.
+     */
+    suspend fun markLauncherThemeChecked(at: Long, nightMask: Int) {
+        context.dataStore.edit {
             it[Keys.LAUNCHER_THEME_AT] = at
             it[Keys.LAUNCHER_THEME_NIGHT] = nightMask
         }

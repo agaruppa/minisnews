@@ -3,12 +3,14 @@ package io.github.agaruppa.minisnews.data.db
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Fts4
+import androidx.room.FtsOptions
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * Папка (раздел подписок). Схема БД — по документу проекта, раздел 6.1.
- * Имена колонок в SQL — snake_case (как в документе), свойства Kotlin — camelCase.
+ * Папка (раздел подписок). Схема БД — по документу проекта, раздел 6.2.
+ * Имена колонок в SQL — snake_case, свойства Kotlin — camelCase.
  */
 @Entity(tableName = "folders")
 data class FolderEntity(
@@ -30,8 +32,8 @@ data class FolderEntity(
         ),
     ],
     indices = [
-        Index(value = ["folder_id"]),
-        Index(value = ["url"], unique = true),
+        Index(value = ["folder_id"], name = "idx_feeds_folder"),
+        Index(value = ["url"], unique = true, name = "idx_feeds_url"),
     ],
 )
 data class FeedEntity(
@@ -118,7 +120,47 @@ data class ArticleBodyEntity(
     @PrimaryKey
     @ColumnInfo(name = "article_id") val articleId: Long,
     @ColumnInfo(name = "content_html") val contentHtml: String? = null,
-    /** Чистый текст — зарезервирован под FTS4 (этап 2). */
+    /** Чистый текст статьи — источник полнотекстового поиска (FTS4). */
     @ColumnInfo(name = "content_text") val contentText: String? = null,
     @ColumnInfo(name = "translated_html") val translatedHtml: String? = null,
+)
+
+/**
+ * Полнотекстовый поиск (4.2, решение 11.1): FTS4 с токенизатором `unicode61`
+ * (корректно с кириллицей). `rowid` = `articles.id`.
+ *
+ * Таблица наполняется вручную в [io.github.agaruppa.minisnews.data.FeedRepository] при
+ * сохранении статьи (заголовок + чистый текст) и чистится вместе с удалением статей.
+ */
+@Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61)
+@Entity(tableName = "articles_fts")
+data class ArticleFtsEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "rowid") val rowId: Long,
+    @ColumnInfo(name = "title") val title: String = "",
+    @ColumnInfo(name = "content_text") val contentText: String = "",
+)
+
+/** Лёгкая проекция статьи для списков (без article_bodies) — журнал и поиск. */
+data class ArticleCard(
+    val id: Long,
+    val feedId: Long,
+    val feedTitle: String?,
+    val feedUrl: String,
+    val folderId: Long?,
+    val title: String?,
+    val author: String?,
+    val url: String?,
+    val publishedAt: Long,
+    val publishedDay: Int,
+    val isRead: Boolean,
+    val isStarred: Boolean,
+    val summary: String?,
+    val imageUrl: String?,
+)
+
+/** Счётчик непрочитанных по каналу. */
+data class FeedUnread(
+    val feedId: Long,
+    val unread: Int,
 )

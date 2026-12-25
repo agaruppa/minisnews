@@ -3,30 +3,48 @@ package io.github.agaruppa.minisnews.data
 import androidx.room.withTransaction
 import io.github.agaruppa.minisnews.data.db.AppDatabase
 import io.github.agaruppa.minisnews.data.db.ArticleBodyEntity
+import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.data.db.ArticleEntity
+import io.github.agaruppa.minisnews.data.db.ArticleFtsEntity
 import io.github.agaruppa.minisnews.data.db.FeedEntity
+import io.github.agaruppa.minisnews.data.db.FeedUnread
+import io.github.agaruppa.minisnews.data.db.FolderEntity
+import io.github.agaruppa.minisnews.parse.ArticleBlocks
+import io.github.agaruppa.minisnews.parse.FtsQuery
+import io.github.agaruppa.minisnews.parse.Opml
 import io.github.agaruppa.minisnews.parse.ParsedFeed
 import io.github.agaruppa.minisnews.parse.ParsedItem
+import io.github.agaruppa.minisnews.parse.Text
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.time.ZoneId
 
 /**
- * Каналы и статьи: единственная точка записи в БД (4.1, 4.2).
+ * Каналы, папки и статьи: единственная точка записи в БД (4.1, 4.2).
  *
  * Запись ленты — одна транзакция на канал; дубликаты отсекаются уникальным индексом
  * (feed_id, guid). Лента читает лёгкую проекцию статей без `article_bodies`.
+ * Полнотекстовый индекс `articles_fts` наполняется здесь же при сохранении статьи.
  */
 class FeedRepository(private val db: AppDatabase) {
 
     private val feedDao = db.feedDao()
     private val articleDao = db.articleDao()
+    private val folderDao = db.folderDao()
 
     val feeds: Flow<List<FeedEntity>> = feedDao.observeAll()
+
+    val folders: Flow<List<FolderEntity>> = folderDao.observeAll()
+
+    val unreadByFeed: Flow<List<FeedUnread>> = articleDao.observeUnreadByFeed()
+
+    val unreadTotal: Flow<Int> = articleDao.observeUnreadTotal()
 
     suspend fun feedList(): List<FeedEntity> = feedDao.getAll()
 
     suspend fun feed(id: Long): FeedEntity? = feedDao.getById(id)
+
+    suspend fun folderList(): List<FolderEntity> = folderDao.getAll()
 
     /** Добавляет канал по адресу; если такой уже есть — возвращает его id. */
     suspend fun addFeed(url: String, title: String? = null, siteUrl: String? = null): Long {
@@ -37,7 +55,15 @@ class FeedRepository(private val db: AppDatabase) {
 
     suspend fun updateFeed(feed: FeedEntity) = feedDao.update(feed)
 
-    suspend fun deleteFeed(feedId: Long) = feedDao.deleteById(feedId)
+    suspend fun renameFeed(feedId: Long, title: String) = feedDao.setTitle(feedId, title)
+
+    suspend fun moveFeed(feedId: Long, folderId: Long?) = feedDao.setFolder(feedId, folderId)
+
+    suspend fun deleteFeed(feedId: Long) {
+        val ids = articleDao.allForFeed(feedId).map { it.id }
+        if (ids.isNotEmpty()) articleDao.deleteFts(ids)
+        feedDao.deleteById(feedId)
+    }
 
     suspend fun markError(feedId: Long, message: String, at: Long = System.currentTimeMillis()) =
         feedDao.markError(feedId, message.take(500), at)
@@ -45,8 +71,93 @@ class FeedRepository(private val db: AppDatabase) {
     suspend fun markNotModified(feedId: Long, etag: String?, lastModified: String?, now: Long) =
         feedDao.markFetched(feedId, null, null, now, etag, lastModified)
 
+    // --- папки ---
+
+    suspend fun addFolder(name: String): Long =
+        folderDao.insert(FolderEntity(name = name.trim(), position = folderDao.count()))
+
+    suspend fun renameFolder(folder: FolderEntity, name: String) =
+        folderDao.update(folder.copy(name = name.trim()))
+
+    suspend fun deleteFolder(folderId: Long) = folderDao.deleteById(folderId)
+
+    // --- OPML ---
+
+    /** Импорт OPML: папки создаются по имени, дубликаты каналов пропускаются. @return сколько добавлено. */
+    suspend fun importOpml(xml: String): Int {
+        val outlines = Opml.parse(xml)
+        var added = 0
+        val folderIds = folderDao.getAll().associate { it.name.lowercase() to it.id }.toMutableMap()
+        for (o in outlines) {
+            val url = o.xmlUrl.trim()
+            if (url.isEmpty()) continue
+            if (feedDao.idByUrl(url) != null) continue
+            var folderId: Long? = null
+            o.folder?.takeIf { it.isNotBlank() }?.let { name ->
+                folderId = folderIds[name.lowercase()] ?: addFolder(name).also { folderIds[name.lowercase()] = it }
+            }
+            val id = feedDao.insert(FeedEntity(url = url, title = o.title, siteUrl = o.htmlUrl, folderId = folderId))
+            if (id > 0) added++
+        }
+        return added
+    }
+
+    suspend fun exportOpml(): String = Opml.export(folderDao.getAll(), feedDao.getAll())
+
+    // --- лента ---
+
     /**
-     * Сохраняет разобранную ленту: статьи + их тела + мета канала — одной транзакцией.
+     * Журнал статей: лёгкая проекция, фильтры и жёсткий LIMIT (подгрузка старых — ростом limit).
+     */
+    fun journal(
+        unreadOnly: Boolean,
+        starredOnly: Boolean,
+        feedId: Long?,
+        folderId: Long?,
+        limit: Int,
+    ): Flow<List<ArticleCard>> = articleDao.observeJournal(unreadOnly, starredOnly, feedId, folderId, limit)
+
+    suspend fun search(query: String, limit: Int = 100): List<ArticleCard> {
+        val match = FtsQuery.build(query) ?: return emptyList()
+        val ids = articleDao.searchRowIds(match, limit)
+        if (ids.isEmpty()) return emptyList()
+        return articleDao.cardsByIds(ids)
+    }
+
+    suspend fun setRead(articleId: Long, read: Boolean, at: Long = System.currentTimeMillis()) =
+        articleDao.setRead(articleId, read, if (read) at else null)
+
+    suspend fun setStarred(articleId: Long, starred: Boolean) =
+        articleDao.setStarred(articleId, starred)
+
+    suspend fun markAllRead(feedId: Long? = null, folderId: Long? = null, starredOnly: Boolean = false): Int =
+        articleDao.markAllRead(System.currentTimeMillis(), feedId, folderId, starredOnly)
+
+    suspend fun article(articleId: Long): ArticleEntity? = articleDao.getById(articleId)
+
+    suspend fun body(articleId: Long): ArticleBodyEntity? = articleDao.body(articleId)
+
+    /**
+     * Очистка кэша: удаляет статьи старше [days] дней (звёзды не трогает) вместе с их
+     * записями FTS. @return сколько статей удалено.
+     */
+    suspend fun pruneOlderThan(days: Int, keepUnread: Boolean = true, now: Long = System.currentTimeMillis()): Int {
+        if (days <= 0) return 0
+        val cutoff = now - days.toLong() * 24L * 60L * 60L * 1000L
+        val deleted = articleDao.deleteOlderThan(cutoff, keepUnread)
+        val orphans = articleDao.orphanFtsIds()
+        if (orphans.isNotEmpty()) articleDao.deleteFts(orphans)
+        return deleted
+    }
+
+    /** Сколько статей канала за день (квота, 4.2). */
+    suspend fun countForFeedDay(feedId: Long, day: Int): Int = articleDao.countForFeedDay(feedId, day)
+
+    suspend fun countOverQuota(feedId: Long, day: Int, quota: Int): Int =
+        articleDao.countOverQuota(feedId, day, quota)
+
+    /**
+     * Сохраняет разобранную ленту: статьи + их тела + записи FTS + мета канала — одной транзакцией.
      * @return число новых статей.
      */
     suspend fun saveParsedFeed(
@@ -70,9 +181,27 @@ class FeedRepository(private val db: AppDatabase) {
                     if (newId == -1L) continue
                     added++
                     val html = pairs[i].second.contentHtml
-                    if (!html.isNullOrBlank()) {
-                        articleDao.upsertBody(ArticleBodyEntity(articleId = newId, contentHtml = html))
+                    val plain = if (!html.isNullOrBlank()) {
+                        ArticleBlocks.plainTextFromHtml(html, null).ifBlank { Text.clean(pairs[i].second.summary) }
+                    } else {
+                        Text.clean(pairs[i].second.summary)
                     }
+                    if (!html.isNullOrBlank()) {
+                        articleDao.upsertBody(
+                            ArticleBodyEntity(
+                                articleId = newId,
+                                contentHtml = html,
+                                contentText = plain.takeIf { it.isNotBlank() },
+                            )
+                        )
+                    }
+                    articleDao.upsertFts(
+                        ArticleFtsEntity(
+                            rowId = newId,
+                            title = articles[i].title.orEmpty(),
+                            contentText = plain,
+                        )
+                    )
                 }
             }
             feedDao.markFetched(

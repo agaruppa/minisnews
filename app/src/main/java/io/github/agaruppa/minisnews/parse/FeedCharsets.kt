@@ -69,7 +69,7 @@ object FeedCharsets {
         for (c in listOf(alias, cleaned)) {
             try {
                 if (Charset.isSupported(c)) return Charset.forName(c)
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
             }
         }
         return null

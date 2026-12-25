@@ -3,8 +3,9 @@ package io.github.agaruppa.minisnews.refresh
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.net.FeedFetcher
-import io.github.agaruppa.minisnews.parse.FeedParser
 import io.github.agaruppa.minisnews.parse.FeedParseException
+import io.github.agaruppa.minisnews.parse.FeedParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
@@ -29,10 +31,21 @@ data class RefreshState(
     val currentFeed: String? = null,
 )
 
+/** Итог обновления одного канала. */
+private data class FeedOutcome(
+    val added: Int = 0,
+    val notModified: Boolean = false,
+    val failed: Boolean = false,
+)
+
 /**
  * Обновление каналов (4.1, 6.3): все каналы параллельно (пул 8), разбор — Dispatchers.Default,
  * запись — одна транзакция на канал. Статьи сохраняются по мере прихода канала, поэтому UI
  * видит их через Flow сразу, не дожидаясь конца обновления.
+ *
+ * Обновление одного канала идёт под тем же mutex, что и общее: два обновления одного канала
+ * одновременно не запускаются. У одиночного обновления своё состояние ([singleState]) —
+ * общий прогресс [state] оно не перетирает.
  */
 class RefreshManager(
     private val repository: FeedRepository,
@@ -42,6 +55,9 @@ class RefreshManager(
 ) {
     private val _state = MutableStateFlow(RefreshState())
     val state: StateFlow<RefreshState> = _state.asStateFlow()
+
+    private val _single = MutableStateFlow(RefreshState())
+    val singleState: StateFlow<RefreshState> = _single.asStateFlow()
 
     private val mutex = Mutex()
 
@@ -54,40 +70,74 @@ class RefreshManager(
             val semaphore = Semaphore(parallelism)
             coroutineScope {
                 feeds.map { feed ->
-                    async(Dispatchers.IO) { semaphore.withPermit { refreshFeed(feed) } }
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            _state.update { it.copy(currentFeed = feed.title ?: feed.url) }
+                            val outcome = fetchOne(feed)
+                            _state.update {
+                                it.copy(
+                                    done = it.done + 1,
+                                    newArticles = it.newArticles + outcome.added,
+                                    notModified = it.notModified + if (outcome.notModified) 1 else 0,
+                                    failures = it.failures + if (outcome.failed) 1 else 0,
+                                )
+                            }
+                        }
+                    }
                 }.awaitAll()
             }
-            _state.update { it.copy(running = false, currentFeed = null) }
             return _state.value
+        } catch (e: CancellationException) {
+            throw e
         } finally {
             _state.update { it.copy(running = false, currentFeed = null) }
             mutex.unlock()
         }
     }
 
-    /** Обновляет один канал (по id). */
-    suspend fun refreshFeed(feedId: Long): Boolean {
-        val feed = repository.feed(feedId) ?: return false
-        _state.value = RefreshState(running = true, total = 1)
-        refreshFeed(feed)
-        _state.update { it.copy(running = false, currentFeed = null) }
-        return _state.value.failures == 0
+    /**
+     * Обновляет один канал (по id). Ждёт освобождения mutex, если в этот момент идёт общее
+     * обновление. Прогресс пишется в [singleState], общий [state] не трогается.
+     */
+    suspend fun refreshFeed(feedId: Long): Boolean = mutex.withLock {
+        val feed = repository.feed(feedId) ?: return@withLock false
+        _single.value = RefreshState(running = true, total = 1, currentFeed = feed.title ?: feed.url)
+        try {
+            val outcome = fetchOne(feed)
+            _single.update {
+                it.copy(
+                    running = false,
+                    done = 1,
+                    newArticles = outcome.added,
+                    notModified = if (outcome.notModified) 1 else 0,
+                    failures = if (outcome.failed) 1 else 0,
+                    currentFeed = null,
+                )
+            }
+            !outcome.failed
+        } finally {
+            _single.update { it.copy(running = false, currentFeed = null) }
+        }
     }
 
-    private suspend fun refreshFeed(feed: FeedEntity) {
-        _state.update { it.copy(currentFeed = feed.title ?: feed.url) }
-        val result = withContext(Dispatchers.IO) {
-            fetcher.fetch(feed.url, feed.etag, feed.lastModified)
+    /** Загрузка и разбор одного канала. Отмена корутины — не ошибка канала. */
+    private suspend fun fetchOne(feed: FeedEntity): FeedOutcome {
+        val result = try {
+            withContext(Dispatchers.IO) { fetcher.fetch(feed.url, feed.etag, feed.lastModified) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FeedFetcher.FetchResult.Failure(e.message ?: e.javaClass.simpleName)
         }
-        when (result) {
+        return when (result) {
             is FeedFetcher.FetchResult.Failure -> {
                 repository.markError(feed.id, result.message)
-                _state.update { it.copy(done = it.done + 1, failures = it.failures + 1) }
+                FeedOutcome(failed = true)
             }
 
             is FeedFetcher.FetchResult.NotModified -> {
                 repository.markNotModified(feed.id, result.etag, result.lastModified, System.currentTimeMillis())
-                _state.update { it.copy(done = it.done + 1, notModified = it.notModified + 1) }
+                FeedOutcome(notModified = true)
             }
 
             is FeedFetcher.FetchResult.Body -> {
@@ -101,13 +151,15 @@ class RefreshManager(
                         etag = result.etag,
                         lastModified = result.lastModified,
                     )
-                    _state.update { it.copy(done = it.done + 1, newArticles = it.newArticles + added) }
+                    FeedOutcome(added = added)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: FeedParseException) {
                     repository.markError(feed.id, e.message ?: "Разбор не удался")
-                    _state.update { it.copy(done = it.done + 1, failures = it.failures + 1) }
+                    FeedOutcome(failed = true)
                 } catch (e: Exception) {
                     repository.markError(feed.id, e.message ?: e.javaClass.simpleName)
-                    _state.update { it.copy(done = it.done + 1, failures = it.failures + 1) }
+                    FeedOutcome(failed = true)
                 }
             }
         }

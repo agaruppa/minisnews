@@ -118,13 +118,16 @@ class ThemeRepository(
     /** Перечитать провайдер лончера (или убедиться, что его нет). */
     suspend fun refresh() {
         val fresh = reader.read()
+        val now = System.currentTimeMillis()
+        val night = if (systemDark) 1 else 0
         if (fresh != null) {
             launcherPalette = fresh
-            settings.writeLauncherTheme(
-                value = fresh.encode(),
-                at = System.currentTimeMillis(),
-                nightMask = if (systemDark) 1 else 0,
-            )
+            settings.writeLauncherTheme(value = fresh.encode(), at = now, nightMask = night)
+        } else {
+            // Провайдера нет или он молчит: палитры нет, но время проверки пишем —
+            // иначе тема будет опрашивать провайдер на каждый пересчёт.
+            launcherPalette = null
+            settings.markLauncherThemeChecked(now, night)
         }
         emit()
     }
