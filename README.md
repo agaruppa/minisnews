@@ -88,6 +88,26 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties   # файл в git не поп�
 
 Сборка проверена на Mac mini (aarch64-песочница Minis для Gradle/Robolectric не подходит).
 
+### Тесты
+
+Все тесты проекта одной командой (из корня репозитория, без аргументов):
+
+```sh
+sh tools/test.sh
+```
+
+- на Mac (`uname = Darwin`) — гоняет `./gradlew :app:testDebugUnitTest` в текущем каталоге;
+- на другой машине — синхронизирует дерево в `~/projects/minisnews` на Mac (rsync) и запускает
+  тесты там по ssh;
+- коды возврата: `0` — падений нет, `1` — есть падения, `2` — инфраструктурная ошибка,
+  `3` — тестов нет;
+- последняя строка вывода — сводка вида
+  `TESTS project=minisnews host=mac ok=74 fail=0 xfail=0 skip=0 total=74 rc=0 dur=41s version=0.1.0 apk=sha256:…`.
+
+Контракт с системой тестирования: `tools/test.sh`, `build-kit.conf` (name, host, workdir,
+compile_cmd, test_cmd, artifact, version_source), `tools/known-failures.txt` (известные падения —
+по строке `Класс.тест` или `Класс`; упавший известный тест считается `xfail`, а не `fail`).
+
 ## База данных
 
 Версия схемы 1, экспорт схем в `app/schemas/` (нужно для миграций).
