@@ -2,6 +2,11 @@ package io.github.agaruppa.minisnews.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -158,6 +164,35 @@ fun JournalScreen(
     var drawerFeedSheet by remember { mutableStateOf<FeedEntity?>(null) }
     var drawerMoveFeed by remember { mutableStateOf<FeedEntity?>(null) }
     var drawerDeleteFeed by remember { mutableStateOf<FeedEntity?>(null) }
+
+    // Полноэкранный режим: меню скрыты, нижняя капсула свёрнута в кнопку у левого края;
+    // прокрутка вниз автоматически сворачивает открытые меню обратно.
+    var fullscreenMenuOpen by remember(ui.fullscreen) { mutableStateOf(false) }
+    var prevScrollIndex by remember { mutableStateOf(0) }
+    var prevScrollOffset by remember { mutableStateOf(0) }
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, ui.fullscreen) {
+        val idx = listState.firstVisibleItemIndex
+        val off = listState.firstVisibleItemScrollOffset
+        val scrolledDown = idx > prevScrollIndex || (idx == prevScrollIndex && off > prevScrollOffset + 16)
+        if (ui.fullscreen && fullscreenMenuOpen && scrolledDown) {
+            fullscreenMenuOpen = false
+        }
+        prevScrollIndex = idx
+        prevScrollOffset = off
+    }
+
+    // Автоперевод заголовков видимых статей пакетно (если включён в настройках).
+    LaunchedEffect(articles, titlesOn, targetLang, listState.firstVisibleItemIndex) {
+        if (titlesOn && articles.isNotEmpty()) {
+            val approxStart = if (ui.listLayout == ListLayouts.JOURNAL) {
+                (listState.firstVisibleItemIndex * 2 - 2).coerceAtLeast(0)
+            } else {
+                listState.firstVisibleItemIndex.coerceAtLeast(0)
+            }
+            val slice = articles.drop(approxStart).take(24)
+            state.translateVisibleTitles(slice, targetLang)
+        }
+    }
 
     fun openInBrowser(card: ArticleCard) {
         val url = card.url
@@ -626,13 +661,10 @@ fun JournalScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Минимальная бесшовная шапка в цвет фона с учётом выреза камеры в полноэкранном режиме.
+            val topBarContent: @Composable (Modifier) -> Unit = { barMod ->
                 Row(
-                    modifier = Modifier
+                    modifier = barMod
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
-                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                         .height(Dimensions.TopBarHeight)
                         .padding(horizontal = Dimensions.GapHalf),
                     verticalAlignment = Alignment.CenterVertically,
@@ -674,6 +706,21 @@ fun JournalScreen(
                         )
                     }
                 }
+            }
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                // В обычном режиме шапка стоит над лентой; в полноэкранном — исчезает полностью,
+                // контент занимает 100 % экрана от самого верхнего края.
+                if (!ui.fullscreen) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background)
+                            .statusBarsPadding(),
+                    ) {
+                        topBarContent(Modifier)
+                    }
+                }
 
                 RefreshStrip(
                     running = refresh.running,
@@ -709,8 +756,9 @@ fun JournalScreen(
                                     onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
                                 ),
                             contentPadding = PaddingValues(
-                                top = Dimensions.GapHalf,
-                                bottom = Dimensions.FloatingListBottom,
+                                top = if (ui.fullscreen) Dimensions.Gap else Dimensions.GapHalf,
+                                bottom = if (ui.fullscreen && !fullscreenMenuOpen) Dimensions.PageBottom
+                                else Dimensions.FloatingListBottom,
                             ),
                         ) {
                             items(count = magazineRows.size, key = { magazineRows[it].key }) { index ->
@@ -863,19 +911,70 @@ fun JournalScreen(
                 }
             }
 
-            // Парящая нижняя капсула переключения фильтра и перехода к подпискам.
-            FloatingJournalPill(
-                activeFilter = query.filter,
-                onSelectFilter = { filter ->
-                    state.setFilter(filter)
-                    coroutines.launch { listState.scrollToItem(0) }
-                },
-                onOpenSubscriptions = onOpenSubscriptions,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = Dimensions.FloatingBarBottom),
-            )
+            // В полноэкранном режиме верхняя панель всплывает поверх контента при раскрытии.
+            AnimatedVisibility(
+                visible = ui.fullscreen && fullscreenMenuOpen,
+                enter = slideInVertically { -it } + fadeIn(),
+                exit = slideOutVertically { -it } + fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
+                    shadowElevation = Dimensions.Gap,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(modifier = Modifier.padding(top = Dimensions.Gap)) {
+                        topBarContent(Modifier)
+                    }
+                }
+            }
+
+            // Нижнее меню: в полноэкранном режиме свёрнуто в компактную кнопку у левого края;
+            // по нажатию разворачиваются и нижняя капсула, и верхняя панель.
+            if (ui.fullscreen && !fullscreenMenuOpen) {
+                CollapsedEdgeButton(
+                    contentDescription = "Показать меню",
+                    onClick = { fullscreenMenuOpen = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = Dimensions.GridEdge, bottom = Dimensions.FloatingBarBottom),
+                ) {
+                    when (query.filter) {
+                        JournalFilter.STARRED -> Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                        )
+                        JournalFilter.UNREAD -> Box(
+                            modifier = Modifier
+                                .size(Dimensions.UnreadDotPill)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface),
+                        )
+                        JournalFilter.ALL -> Icon(
+                            imageVector = AllArticlesIconVector,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                        )
+                    }
+                }
+            } else {
+                FloatingJournalPill(
+                    activeFilter = query.filter,
+                    onSelectFilter = { filter ->
+                        state.setFilter(filter)
+                        coroutines.launch { listState.scrollToItem(0) }
+                    },
+                    onOpenSubscriptions = onOpenSubscriptions,
+                    onCollapse = if (ui.fullscreen) ({ fullscreenMenuOpen = false }) else null,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .then(if (ui.fullscreen) Modifier else Modifier.navigationBarsPadding())
+                        .padding(bottom = Dimensions.FloatingBarBottom),
+                )
+            }
         }
     }
 

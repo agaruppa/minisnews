@@ -311,9 +311,26 @@ interface ArticleDao {
 
     // --- суточная квота канала (4.2) ---
 
-    /** Статьи без перевода — для фонового прохода после обновления (5.6). */
-    @Query("SELECT * FROM articles WHERE translated_lang IS NULL ORDER BY published_at DESC LIMIT :limit")
+    /** Статьи без перевода тела — для фонового прохода после обновления (5.6). */
+    @Query(
+        """
+        SELECT * FROM articles
+        WHERE id NOT IN (SELECT article_id FROM article_bodies WHERE translated_html IS NOT NULL)
+        ORDER BY published_at DESC LIMIT :limit
+        """
+    )
     suspend fun untranslated(limit: Int): List<ArticleEntity>
+
+    /** Свежие статьи без переведённого заголовка на нужный язык — для пакетного перевода заголовков. */
+    @Query(
+        """
+        SELECT * FROM articles
+        WHERE title IS NOT NULL AND title != ''
+          AND (translated_title IS NULL OR translated_lang IS NULL OR translated_lang != :lang)
+        ORDER BY published_at DESC LIMIT :limit
+        """
+    )
+    suspend fun untranslatedTitles(lang: String, limit: Int): List<ArticleEntity>
 
     @Query("SELECT COUNT(*) FROM articles WHERE feed_id = :feedId AND published_day = :day")
     suspend fun countForFeedDay(feedId: Long, day: Int): Int

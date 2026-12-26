@@ -234,6 +234,18 @@ class JournalState(
         scope.launch { repo.setStarred(card.id, !card.isStarred) }
     }
 
+    /** Пакетный перевод заголовков видимых в ленте статей (если включено в настройках). */
+    fun translateVisibleTitles(cards: List<ArticleCard>, targetLang: String) {
+        val missing = cards.asSequence()
+            .filter { !it.title.isNullOrBlank() && (it.translatedTitle.isNullOrBlank() || it.translatedLang != targetLang) }
+            .take(TranslationEngine.TITLE_BATCH_SIZE)
+            .map { it.id to it.title!! }
+            .toList()
+        if (missing.isNotEmpty()) {
+            translationEngine.translateTitles(missing)
+        }
+    }
+
     /** «Прочитать всё» в текущем фильтре (с учётом выбранной папки/канала). */
     fun markAllRead() {
         val q = _query.value

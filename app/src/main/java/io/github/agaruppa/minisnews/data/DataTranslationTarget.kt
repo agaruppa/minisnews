@@ -31,8 +31,14 @@ class DataTranslationTarget(
     override suspend fun saveTranslation(articleId: Long, title: String?, lang: String, html: String) =
         repo.saveTranslation(articleId, title, lang, html)
 
+    override suspend fun saveTitleTranslations(titles: Map<Long, String>, lang: String) =
+        repo.saveTranslatedTitles(titles, lang)
+
     override suspend fun untranslated(limit: Int): List<TranslationArticle> =
         repo.untranslated(limit).map { it.toRef() }
+
+    override suspend fun untranslatedTitles(lang: String, limit: Int): List<TranslationArticle> =
+        repo.untranslatedTitles(lang, limit).map { it.toRef() }
 
     override suspend fun settings(): TranslationSettings = settings.current().toTranslationSettings()
 
@@ -65,4 +71,5 @@ fun AppSettings.toTranslationSettings(): TranslationSettings = TranslationSettin
     translateWhen = translateWhen,
     translateScope = translateScope,
     cleanArticles = cleanArticles,
+    translateTitles = translateTitles,
 )

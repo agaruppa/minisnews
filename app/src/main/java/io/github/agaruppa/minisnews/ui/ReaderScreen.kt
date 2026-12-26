@@ -2,7 +2,13 @@ package io.github.agaruppa.minisnews.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -12,17 +18,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -49,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -109,10 +120,25 @@ fun ReaderScreen(
     val appSettings by app.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    var readerChromeOpen by remember(appSettings.fullscreen) { mutableStateOf(false) }
     // Снэкбар один на приложение — состояние из AppNav (этап 3).
     val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    // Автоскрытие всплывающей панели читалки при прокрутке вниз в полноэкранном режиме.
+    var prevReaderIdx by remember { mutableStateOf(0) }
+    var prevReaderOff by remember { mutableStateOf(0) }
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, appSettings.fullscreen) {
+        val idx = listState.firstVisibleItemIndex
+        val off = listState.firstVisibleItemScrollOffset
+        val scrolledDown = idx > prevReaderIdx || (idx == prevReaderIdx && off > prevReaderOff + 16)
+        if (appSettings.fullscreen && readerChromeOpen && scrolledDown) {
+            readerChromeOpen = false
+        }
+        prevReaderIdx = idx
+        prevReaderOff = off
+    }
 
     // Вид читалки (5.3, 5.4): размер шрифта, межстрочный интервал, поля, тема чтения,
     // начертание (системные: обычный / жирный / моно), картинки, горизонтальная прокрутка.
@@ -214,36 +240,40 @@ fun ReaderScreen(
         }
     }
 
+    val fullscreen = appSettings.fullscreen
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            // Общая шапка вложенного экрана: стрелка «Назад» слева, название канала, действия.
-            MinisTopAppBar(
-                title = {
-                    Text(
-                        text = ui.feedTitle?.takeIf { it.isNotBlank() } ?: "Статья",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                onBack = onBack,
-                actions = {
-                    IconButton(onClick = { state.toggleStar() }) {
-                        Icon(
-                            Icons.Default.Star,
-                            contentDescription = if (ui.isStarred) "Убрать из избранного"
-                            else "В избранное",
-                            tint = if (ui.isStarred) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outline,
+            if (!fullscreen) {
+                MinisTopAppBar(
+                    title = {
+                        Text(
+                            text = ui.feedTitle?.takeIf { it.isNotBlank() } ?: "Статья",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    IconButton(onClick = { share() }, enabled = !ui.url.isNullOrBlank()) {
-                        Icon(Icons.Default.Share, contentDescription = "Поделиться")
-                    }
-                    IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
-                    }
-                },
-            )
+                    },
+                    onBack = onBack,
+                    actions = {
+                        IconButton(onClick = { state.toggleStar() }) {
+                            Icon(
+                                Icons.Default.Star,
+                                contentDescription = if (ui.isStarred) "Убрать из избранного"
+                                else "В избранное",
+                                tint = if (ui.isStarred) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outline,
+                            )
+                        }
+                        IconButton(onClick = { share() }, enabled = !ui.url.isNullOrBlank()) {
+                            Icon(Icons.Default.Share, contentDescription = "Поделиться")
+                        }
+                        IconButton(onClick = { menu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
+                        }
+                    },
+                )
+            }
         },
     ) { padding ->
         if (menu) {
@@ -270,23 +300,34 @@ fun ReaderScreen(
                     ),
                     SheetAction(
                         title = if (appSettings.fullscreen) "Выйти из полноэкранного режима" else "Полноэкранный режим",
-                        subtitle = if (appSettings.fullscreen) "Показать системные панели" else "Скрыть статус-бар и навигацию",
+                        subtitle = if (appSettings.fullscreen) "Показать системные панели" else "Скрыть верхнюю панель и системные бары",
                         icon = Icons.Default.Settings,
                         onClick = { scope.launch { app.settings.setFullscreen(!appSettings.fullscreen) } },
                     ),
                 ),
             )
         }
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .then(
+                    if (fullscreen) {
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(onDoubleTap = { readerChromeOpen = !readerChromeOpen })
+                        }
+                    } else {
+                        Modifier.navigationBarsPadding()
+                    }
+                ),
+        ) {
             when {
-                // «Уменьшить анимацию» (5.4): вместо крутящегося индикатора — только текст.
                 ui.loading -> LoadingState(
                     text = "Загрузка…",
                     reduceMotion = ui.reduceMotion,
                     modifier = Modifier.align(Alignment.Center),
                 )
 
-                // Статьи нет в базе (удалена, битая ссылка) — общее состояние ошибки.
                 !ui.found -> ErrorState(
                     title = "Статья не найдена",
                     message = "Возможно, она удалена или ещё не загружена.",
@@ -299,9 +340,6 @@ fun ReaderScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(readerStyle.background ?: MaterialTheme.colorScheme.background)
-                        // Свайп вниз — у начала текста, свайп вверх — у конца (этап 6a).
-                        // Жест с доминирующей горизонталью не перехватывается: в режиме
-                        // горизонтальной прокрутки он листает страницы.
                         .edgeVerticalSwipe(
                             key = articleId to ui.horizontalScroll,
                             atTop = { !listState.canScrollBackward },
@@ -311,9 +349,18 @@ fun ReaderScreen(
                 ) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     item(key = "header") {
-                        Column(modifier = Modifier.fillMaxWidth().padding(Dimensions.readerMargin(readerStyle.marginDp))) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = Dimensions.readerMargin(readerStyle.marginDp),
+                                    end = Dimensions.readerMargin(readerStyle.marginDp),
+                                    top = if (fullscreen) Dimensions.Screen else Dimensions.readerMargin(readerStyle.marginDp),
+                                    bottom = Dimensions.readerMargin(readerStyle.marginDp),
+                                ),
+                        ) {
                             Text(
-                                text = (if (ui.showTranslation) ui.translatedTitle else null)
+                                text = (if (ui.showTranslation || (ui.translating && !ui.translatedTitle.isNullOrBlank())) ui.translatedTitle else null)
                                     ?.takeIf { it.isNotBlank() }
                                     ?: ui.title?.takeIf { it.isNotBlank() }
                                     ?: "(без заголовка)",
@@ -492,8 +539,78 @@ fun ReaderScreen(
                             }
                         }
                     }
-                    item(key = "tail") { Spacer(Modifier.height(Dimensions.PageBottom)) }
+                    item(key = "tail") { Spacer(Modifier.height(Dimensions.FloatingListBottom)) }
                     }
+                }
+            }
+
+            if (fullscreen) {
+                AnimatedVisibility(
+                    visible = readerChromeOpen,
+                    enter = slideInVertically { -it } + fadeIn(),
+                    exit = slideOutVertically { -it } + fadeOut(),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
+                        shadowElevation = Dimensions.Gap,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = Dimensions.Gap, start = Dimensions.GapHalf, end = Dimensions.GapHalf)
+                                .height(Dimensions.TopBarHeight),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Назад",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Text(
+                                text = ui.feedTitle?.takeIf { it.isNotBlank() } ?: "Статья",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = Dimensions.Gap),
+                            )
+                            IconButton(onClick = { state.toggleStar() }) {
+                                Icon(
+                                    Icons.Default.Star,
+                                    contentDescription = if (ui.isStarred) "Убрать из избранного" else "В избранное",
+                                    tint = if (ui.isStarred) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline,
+                                )
+                            }
+                            IconButton(onClick = { share() }, enabled = !ui.url.isNullOrBlank()) {
+                                Icon(Icons.Default.Share, contentDescription = "Поделиться")
+                            }
+                            IconButton(onClick = { menu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
+                            }
+                        }
+                    }
+                }
+
+                CollapsedEdgeButton(
+                    contentDescription = if (readerChromeOpen) "Скрыть панель" else "Показать панель",
+                    onClick = { readerChromeOpen = !readerChromeOpen },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = Dimensions.GridEdge, bottom = Dimensions.FloatingBarBottom),
+                ) {
+                    Icon(
+                        imageVector = if (readerChromeOpen) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Menu,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                    )
                 }
             }
         }

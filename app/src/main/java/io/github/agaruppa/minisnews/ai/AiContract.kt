@@ -316,4 +316,42 @@ object AiContract {
             else -> ArticleBlock.Paragraph(runs)
         }
     }
+
+    // --- пакетный перевод заголовков ленты ------------------------------------
+
+    /** Промпт для быстрого пакетного перевода списка заголовков одним запросом. */
+    fun titlesSystemPrompt(targetLangName: String): String =
+        "Ты — переводчик заголовков новостей. Переведи все заголовки из JSON-объекта на язык: " +
+            "$targetLangName. Сохрани ключи (id) без изменений, переводи естественно и кратко, " +
+            "сохраняй имена и числа. Верни ТОЛЬКО JSON-объект вида {\"123\":\"перевод\",…} " +
+            "без пояснений и markdown."
+
+    /** Сборка JSON-входа `{"id":"заголовок",…}` и подсчёт символов. */
+    fun buildTitlesBatch(items: List<Pair<Long, String>>): Pair<String, Int> {
+        val obj = JSONObject()
+        var chars = 0
+        for ((id, title) in items) {
+            val clean = title.trim()
+            if (clean.isEmpty()) continue
+            obj.put(id.toString(), clean)
+            chars += clean.length
+        }
+        return obj.toString() to chars
+    }
+
+    /** Разбор ответа пакетного перевода заголовков: `{"123":"…"}` → `Map<Long, String>`. */
+    fun parseTitlesBatch(raw: String): Map<Long, String> {
+        val json = extractJson(raw) ?: return emptyMap()
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyMap()
+        val mapObj = root.optJSONObject("titles") ?: root
+        val out = LinkedHashMap<Long, String>()
+        val keys = mapObj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val id = k.toLongOrNull() ?: continue
+            val v = mapObj.optString(k).trim()
+            if (v.isNotEmpty()) out[id] = v
+        }
+        return out
+    }
 }

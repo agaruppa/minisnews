@@ -288,8 +288,23 @@ class FeedRepository(private val db: AppDatabase) {
         return count
     }
 
+    /** Пакетное сохранение переведённых заголовков ленты без изменения тела статьи. */
+    suspend fun saveTranslatedTitles(titles: Map<Long, String>, lang: String) {
+        if (titles.isEmpty()) return
+        db.withTransaction {
+            for ((id, title) in titles) {
+                val clean = title.trim()
+                if (clean.isNotEmpty()) articleDao.setTranslatedTitle(id, clean, lang)
+            }
+        }
+    }
+
     /** Статьи без перевода — для фонового прохода после обновления (5.6). */
     suspend fun untranslated(limit: Int): List<ArticleEntity> = articleDao.untranslated(limit)
+
+    /** Свежие статьи без перевода заголовка на нужный язык. */
+    suspend fun untranslatedTitles(lang: String, limit: Int): List<ArticleEntity> =
+        articleDao.untranslatedTitles(lang, limit)
 
     /** Суточная квота канала (0 — без ограничения). */
     suspend fun setDailyQuota(feedId: Long, quota: Int) = feedDao.setDailyQuota(feedId, quota.coerceAtLeast(0))

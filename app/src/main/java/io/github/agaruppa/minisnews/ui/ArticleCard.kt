@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -476,6 +477,7 @@ internal fun FloatingJournalPill(
     onSelectFilter: (JournalFilter) -> Unit,
     onOpenSubscriptions: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
@@ -492,6 +494,23 @@ internal fun FloatingJournalPill(
             horizontalArrangement = Arrangement.spacedBy(Dimensions.GapHalf),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onCollapse != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onCollapse)
+                        .heightIn(min = Dimensions.Touch)
+                        .padding(horizontal = Dimensions.Gap, vertical = Dimensions.FloatingBarItemPadV),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Свернуть меню",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                    )
+                }
+            }
             PillFilterItem(
                 selected = activeFilter == JournalFilter.STARRED,
                 label = "ЗВЁЗДЫ",
@@ -602,6 +621,32 @@ private fun PillFilterItem(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+/** Свёрнутая кнопка у левого края в полноэкранном режиме: 1 тап раскрывает оба меню. */
+@Composable
+internal fun CollapsedEdgeButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = scheme.surfaceContainerHighest.copy(alpha = 0.88f),
+        border = BorderStroke(Dimensions.Divider, scheme.outlineVariant.copy(alpha = 0.4f)),
+        shadowElevation = Dimensions.FloatingBarElevation,
+        modifier = modifier
+            .size(Dimensions.Touch)
+            .clip(CircleShape)
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            icon()
         }
     }
 }

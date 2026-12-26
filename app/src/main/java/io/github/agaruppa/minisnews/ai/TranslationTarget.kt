@@ -34,6 +34,7 @@ data class TranslationSettings(
     val translateWhen: String,
     val translateScope: String,
     val cleanArticles: Boolean,
+    val translateTitles: Boolean = true,
 )
 
 interface TranslationTarget {
@@ -45,8 +46,14 @@ interface TranslationTarget {
     /** Записать перевод в кэш статьи (заголовок, язык, HTML тела). */
     suspend fun saveTranslation(articleId: Long, title: String?, lang: String, html: String)
 
+    /** Записать пакет переведённых заголовков для списка статей (без HTML тела). */
+    suspend fun saveTitleTranslations(titles: Map<Long, String>, lang: String) {}
+
     /** Свежие статьи без перевода — для фонового прохода. */
     suspend fun untranslated(limit: Int): List<TranslationArticle>
+
+    /** Свежие статьи без перевода заголовка на [lang]. */
+    suspend fun untranslatedTitles(lang: String, limit: Int): List<TranslationArticle> = emptyList()
 
     suspend fun settings(): TranslationSettings
 
