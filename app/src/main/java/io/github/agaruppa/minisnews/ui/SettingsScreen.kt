@@ -19,23 +19,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -53,12 +53,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.settings.Setting
 import io.github.agaruppa.minisnews.data.settings.SettingSection
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -90,19 +90,68 @@ fun SettingsScreen(app: App, onOpenSection: (SettingSection) -> Unit) {
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = 32.dp),
+            contentPadding = PaddingValues(
+                top = Dimensions.GapHalf,
+                bottom = Dimensions.PageBottom,
+            ),
+            verticalArrangement = Arrangement.spacedBy(Dimensions.SectionTop),
         ) {
-            items(Setting.uiSections(), key = { it.name }) { section ->
-                SettingsSectionRow(
-                    section = section,
-                    count = Setting.section(section).size,
-                    onClick = { onOpenSection(section) },
-                )
-                HorizontalDivider()
+            items(settingsGroups(), key = { it.first }) { (groupTitle, sections) ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SectionTitle(groupTitle)
+                    // Разделы одной группы — в общей карточке, между строками разделитель.
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Dimensions.Screen),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            sections.forEachIndexed { index, section ->
+                                if (index > 0) {
+                                    HorizontalDivider(modifier = Modifier.padding(start = Dimensions.Touch))
+                                }
+                                SettingsSectionRow(
+                                    section = section,
+                                    count = Setting.section(section).size,
+                                    onClick = { onOpenSection(section) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+/**
+ * Разделы реестра по группам первого уровня. Новый раздел реестра не теряется:
+ * всё, чего нет в списке групп, показывается в группе «Прочее».
+ */
+private fun settingsGroups(): List<Pair<String, List<SettingSection>>> {
+    val known = SECTION_GROUPS.flatMap { it.second }.toSet()
+    val rest = Setting.uiSections().filter { it !in known }
+    return if (rest.isEmpty()) SECTION_GROUPS else SECTION_GROUPS + ("Прочее" to rest)
+}
+
+/** Группы разделов настроек: заголовок карточки → разделы в ней. */
+private val SECTION_GROUPS: List<Pair<String, List<SettingSection>>> = listOf(
+    "Лента и чтение" to listOf(
+        SettingSection.LIST,
+        SettingSection.READER,
+        SettingSection.GESTURES,
+        SettingSection.DISPLAY,
+    ),
+    "Данные и сервисы" to listOf(
+        SettingSection.ACCOUNT,
+        SettingSection.AI,
+        SettingSection.MAINTENANCE,
+        SettingSection.BACKUP,
+    ),
+    "О приложении" to listOf(SettingSection.ABOUT),
+)
 
 /** Строка раздела: иконка, название, подпись, счётчик настроек и стрелка (touch target ≥ 56dp). */
 @Composable
@@ -111,7 +160,7 @@ private fun SettingsSectionRow(section: SettingSection, count: Int, onClick: () 
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .defaultMinSize(minHeight = 56.dp),
+            .defaultMinSize(minHeight = Dimensions.RowMin),
         leadingContent = {
             Icon(
                 imageVector = sectionIcon(section),
@@ -129,10 +178,10 @@ private fun SettingsSectionRow(section: SettingSection, count: Int, onClick: () 
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(Dimensions.GapHalf))
                 }
                 Icon(
-                    imageVector = Icons.Default.KeyboardArrowRight,
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -144,15 +193,15 @@ private fun SettingsSectionRow(section: SettingSection, count: Int, onClick: () 
 /** Иконка раздела; для нового раздела реестра — нейтральная шестерёнка. */
 private fun sectionIcon(section: SettingSection): ImageVector = when (section) {
     SettingSection.ACCOUNT -> Icons.Default.Person
-    SettingSection.LIST -> Icons.Default.List
+    SettingSection.LIST -> Icons.AutoMirrored.Filled.List
     SettingSection.READER -> Icons.Default.Edit
-    SettingSection.GESTURES -> Icons.Default.Send
-    SettingSection.DISPLAY -> Icons.Default.Star
-    SettingSection.AI -> Icons.Default.Email
-    SettingSection.MAINTENANCE -> Icons.Default.Delete
+    SettingSection.GESTURES -> Icons.AutoMirrored.Filled.ArrowForward
+    SettingSection.DISPLAY -> Icons.Default.Settings
+    SettingSection.AI -> Icons.AutoMirrored.Filled.Send
+    SettingSection.MAINTENANCE -> Icons.Default.Build
     SettingSection.BACKUP -> Icons.Default.Share
     SettingSection.ABOUT -> Icons.Default.Info
-    else -> Icons.Default.Settings
+    else -> Icons.Default.MoreVert
 }
 
 /** Короткая подпись раздела (что внутри). */
@@ -193,7 +242,7 @@ fun SettingsSectionScreen(app: App, section: SettingSection, onBack: () -> Unit)
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp),
+                .padding(bottom = Dimensions.PageBottom),
         ) {
             when (section) {
                 SettingSection.ACCOUNT -> AccountSection(app, settings, scope, snackbar)
@@ -213,7 +262,7 @@ fun SettingsSectionScreen(app: App, section: SettingSection, onBack: () -> Unit)
                 SettingSection.SERVICE -> Text(
                     text = "Служебные ключи устройства — в интерфейс не выводятся.",
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(Dimensions.Screen),
                 )
             }
         }
@@ -241,29 +290,26 @@ private fun AccountSection(
         text = if (lastRefreshedAt == null) "Ещё не обновлялось"
         else "Обновлено: ${fullDateLabel(lastRefreshedAt)}",
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.SectionTop))
 
     SectionTitle("Автообновление")
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for ((minutes, label) in INTERVALS) {
-            FilterChip(
-                selected = settings.refreshIntervalMinutes == minutes,
-                onClick = { scope.launch { app.settings.setRefreshInterval(minutes) } },
-                label = { Text(label) },
-            )
-        }
-    }
+    ChoiceRow(
+        title = "Интервал",
+        options = INTERVALS.map { (minutes, label) -> minutes.toString() to label },
+        selected = settings.refreshIntervalMinutes.toString(),
+        onSelect = { value ->
+            val minutes = value.toIntOrNull() ?: return@ChoiceRow
+            scope.launch { app.settings.setRefreshInterval(minutes) }
+        },
+    )
     Text(
         text = "Фоновое обновление идёт через WorkManager, минимальный шаг — 15 минут.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
     SwitchRow(
         title = "Обновлять при открытии",
@@ -276,17 +322,17 @@ private fun AccountSection(
         onChange = { v -> scope.launch { app.settings.setWifiOnly(v) } },
     )
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.SectionTop))
 
     SectionTitle("Подписки")
     OutlinedButton(
         onClick = { showRemoveAll = true },
         enabled = feeds.isNotEmpty(),
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
     ) {
         Text("Удалить все подписки")
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Dimensions.Gap))
 
     if (showRemoveAll) {
         AlertDialog(

@@ -172,6 +172,7 @@ fun AppNav(app: App) {
                                 state = journalState,
                                 listState = journalListState,
                                 onOpenArticle = { push(Screen.Reader(it)) },
+                                onOpenSubscriptions = { selectTab(MinisTab.SUBSCRIPTIONS) },
                             )
 
                             is Screen.Reader -> ReaderScreen(

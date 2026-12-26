@@ -1,5 +1,6 @@
 package io.github.agaruppa.minisnews.ui.theme
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -19,6 +20,9 @@ object Dimensions {
     /** Внутренние поля карточки статьи (12). */
     val CardPadding = 12.dp
 
+    /** Минимальная высота строки списка (56). */
+    val RowMin = 56.dp
+
     /** Минимальная сторона зоны касания (48). */
     val Touch = 48.dp
 
@@ -33,4 +37,37 @@ object Dimensions {
 
     /** Ширина окна, с которой нижняя навигация заменяется боковым рельсом (600). */
     val RailBreakpoint = 600.dp
+
+    /** Поля пустых состояний и широких блоков (24). */
+    val ScreenWide = 24.dp
+
+    /** Нижний отступ прокручиваемого содержимого (32). */
+    val PageBottom = 32.dp
+
+    /** Толщина штриха индикаторов (2). */
+    val Stroke = 2.dp
+
+    /** Мелкая иконка и индикатор в строке (16). */
+    val IconSmall = 16.dp
+
+    /** Крупная иконка пустого состояния и ошибки (48). */
+    val IconLarge = 48.dp
+
+    /** Превью статьи в списке: мелкая (56) и крупная (96) карточки; [Thumbnail] — обычная (72). */
+    val ThumbnailSmall = 56.dp
+    val ThumbnailLarge = 96.dp
+
+    /** Картинка карточки во всю ширину: высота по размеру карточки (120 / 168 / 224). */
+    val CardImageSmall = 120.dp
+    val CardImageMedium = 168.dp
+    val CardImageLarge = 224.dp
+
+    /**
+     * Доля высоты экрана под страницу горизонтальной прокрутки читалки (0.72).
+     * Высота экрана приходит из конфигурации в dp, поэтому литерал `.dp` живёт здесь.
+     */
+    fun screenFraction(screenHeightDp: Int, fraction: Float = 0.72f): Dp = (screenHeightDp * fraction).dp
+
+    /** Поля читалки из настроек 5.3: значение настройки уже в dp (0…48). */
+    fun readerMargin(dp: Int): Dp = dp.dp
 }

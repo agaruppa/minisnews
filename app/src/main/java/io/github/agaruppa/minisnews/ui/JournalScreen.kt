@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +18,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -26,13 +31,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -44,13 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.refresh.RefreshScope
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.launch
 
 /** Строка списка журнала: заголовок дня или карточка статьи. */
@@ -86,6 +91,8 @@ fun JournalScreen(
     state: JournalState,
     onOpenArticle: (Long) -> Unit,
     listState: LazyListState = rememberLazyListState(),
+    /** Переход в «Подписки» из пустого журнала (кнопка «Добавить канал»). */
+    onOpenSubscriptions: () -> Unit = {},
 ) {
     val articles by state.articles.collectAsStateWithLifecycle()
     val query by state.query.collectAsStateWithLifecycle()
@@ -164,6 +171,22 @@ fun JournalScreen(
     }
 
     LaunchedEffect(Unit) { state.refreshOnOpen() }
+
+    // Ошибка обновления: прогон закончился с отказами (RefreshState.failures) — снекбар
+    // с «Повторить», повтор обновляет всю ленту. Молча ошибку не теряем.
+    var wasRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh.running, refresh.failures) {
+        if (wasRefreshing && !refresh.running && refresh.failures > 0) {
+            val result = snackbar.showSnackbar(
+                message = if (refresh.failures == 1) "Канал не обновился"
+                else "Не обновились каналы: ${refresh.failures}",
+                actionLabel = "Повторить",
+                withDismissAction = true,
+            )
+            if (result == SnackbarResult.ActionPerformed) state.refreshScope(RefreshScope.All)
+        }
+        wasRefreshing = refresh.running
+    }
 
     val byFeed = ui.listSort == FeedRepository.SORT_FEED
     val rows: List<JournalRow> = remember(articles, byFeed) {
@@ -258,23 +281,22 @@ fun JournalScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (refresh.running) {
-                // «Уменьшить анимацию» (5.4): без бегущей полосы, только текст.
-                if (!ui.reduceMotion) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(
-                    text = "Обновление: ${refresh.done} из ${refresh.total}" +
-                        if (refresh.newArticles > 0) ", новых ${refresh.newArticles}" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
+            // Полоса обновления: тонкий индикатор + счётчик «N из M» (при «Уменьшить
+            // анимацию» — только счётчик).
+            RefreshStrip(
+                running = refresh.running,
+                done = refresh.done,
+                total = refresh.total,
+                newArticles = refresh.newArticles,
+                reduceMotion = ui.reduceMotion,
+            )
             // фильтр «Все / Непрочитанные / Звёзды»
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+                horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for (f in JournalFilter.entries) {
@@ -334,84 +356,142 @@ fun JournalScreen(
             }
             HorizontalDivider()
 
-            if (articles.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = when {
-                            feeds.isEmpty() -> "Каналов пока нет. Откройте «Подписки» и добавьте канал."
-                            query.filter == JournalFilter.UNREAD -> "Непрочитанных нет."
-                            query.filter == JournalFilter.STARRED -> "Звёзд пока нет."
-                            else -> "Статей нет. Обновите ленту кнопкой «Обновить»."
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
+            // Потянуть вниз — обновить текущую область (всю ленту, папку или канал).
+            PullToRefreshBox(
+                isRefreshing = refresh.running,
+                onRefresh = { state.refreshScope(state.currentScope()) },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (articles.isEmpty()) {
+                    JournalEmptyState(
+                        noFeeds = feeds.isEmpty(),
+                        filter = query.filter,
+                        onAddFeed = onOpenSubscriptions,
+                        onRefresh = { state.refreshScope(RefreshScope.All) },
                     )
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // Свайп вверх у конца списка (этап 6a): пока список можно прокрутить,
-                        // жест забирает прокрутка, и действие не срабатывает.
-                        .edgeVerticalSwipe(
-                            key = "journal-list",
-                            atTop = { false },
-                            atBottom = { !listState.canScrollForward },
-                            onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
-                        ),
-                ) {
-                    items(count = rows.size, key = { rows[it].key }) { index ->
-                        when (val row = rows[index]) {
-                            is JournalRow.Feed -> Text(
-                                text = row.title,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
-                            )
-
-                            is JournalRow.Day -> Text(
-                                text = dayLabel(row.day),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
-                            )
-
-                            is JournalRow.Card -> {
-                                val startAction = Gestures.rowSwipeAction(ui.listSwipeStart)
-                                val endAction = Gestures.rowSwipeAction(ui.listSwipeEnd)
-                                SwipeableRow(
-                                    startAction = startAction,
-                                    endAction = endAction,
-                                    onAction = { onRowSwipe(row.card, it) },
-                                ) {
-                                ArticleRow(
-                                    card = row.card,
-                                    showTranslated = titlesOn && row.card.translatedLang == targetLang,
-                                    onClick = { onOpenArticle(row.card.id) },
-                                    onToggleRead = { state.toggleRead(row.card) },
-                                    onToggleStar = { state.toggleStar(row.card) },
-                                    layout = ui.listLayout,
-                                    cardSize = ui.cardSize,
-                                    shortenTitles = ui.shortenTitles,
-                                    showImage = ui.listImages,
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // Свайп вверх у конца списка (этап 6a): пока список можно прокрутить,
+                            // жест забирает прокрутка, и действие не срабатывает.
+                            .edgeVerticalSwipe(
+                                key = "journal-list",
+                                atTop = { false },
+                                atBottom = { !listState.canScrollForward },
+                                onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
+                            ),
+                        contentPadding = PaddingValues(bottom = Dimensions.PageBottom),
+                    ) {
+                        items(count = rows.size, key = { rows[it].key }) { index ->
+                            when (val row = rows[index]) {
+                                is JournalRow.Feed -> Text(
+                                    text = row.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = Dimensions.Screen,
+                                            top = Dimensions.SectionTop,
+                                            bottom = Dimensions.GapHalf,
+                                        ),
                                 )
+
+                                is JournalRow.Day -> Text(
+                                    text = dayLabel(row.day),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = Dimensions.Screen,
+                                            top = Dimensions.SectionTop,
+                                            bottom = Dimensions.GapHalf,
+                                        ),
+                                )
+
+                                // Карточка сама отделена от соседей зазором 8 dp — разделителя нет.
+                                is JournalRow.Card -> {
+                                    val startAction = Gestures.rowSwipeAction(ui.listSwipeStart)
+                                    val endAction = Gestures.rowSwipeAction(ui.listSwipeEnd)
+                                    SwipeableRow(
+                                        startAction = startAction,
+                                        endAction = endAction,
+                                        onAction = { onRowSwipe(row.card, it) },
+                                    ) {
+                                        ArticleRow(
+                                            card = row.card,
+                                            showTranslated = titlesOn && row.card.translatedLang == targetLang,
+                                            onClick = { onOpenArticle(row.card.id) },
+                                            onToggleRead = { state.toggleRead(row.card) },
+                                            onToggleStar = { state.toggleStar(row.card) },
+                                            layout = ui.listLayout,
+                                            cardSize = ui.cardSize,
+                                            shortenTitles = ui.shortenTitles,
+                                            showImage = ui.listImages,
+                                        )
+                                    }
                                 }
-                                HorizontalDivider()
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Пустой журнал: причина и что с этим делать. Без каналов — «Добавить канал» ведёт
+ * в «Подписки», в остальных случаях предлагаем обновить ленту.
+ */
+@Composable
+private fun JournalEmptyState(
+    noFeeds: Boolean,
+    filter: JournalFilter,
+    onAddFeed: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val modifier = Modifier.fillMaxSize()
+    when {
+        noFeeds -> EmptyState(
+            icon = Icons.Default.AddCircle,
+            title = "Каналов пока нет",
+            text = "Добавьте канал в «Подписках» — лента наполнится статьями.",
+            actionLabel = "Добавить канал",
+            onAction = onAddFeed,
+            secondaryLabel = "Обновить",
+            onSecondary = onRefresh,
+            modifier = modifier,
+        )
+
+        filter == JournalFilter.UNREAD -> EmptyState(
+            icon = Icons.Default.CheckCircle,
+            title = "Непрочитанных нет",
+            text = "Все статьи прочитаны. Новые появятся после обновления.",
+            actionLabel = "Обновить",
+            onAction = onRefresh,
+            modifier = modifier,
+        )
+
+        filter == JournalFilter.STARRED -> EmptyState(
+            icon = Icons.Default.Star,
+            title = "Звёзд пока нет",
+            text = "Отметьте звездой статьи, к которым хотите вернуться.",
+            actionLabel = "Обновить",
+            onAction = onRefresh,
+            modifier = modifier,
+        )
+
+        else -> EmptyState(
+            icon = Icons.AutoMirrored.Filled.List,
+            title = "Статей нет",
+            text = "В ленте пока пусто. Обновите её — новые статьи появятся здесь.",
+            actionLabel = "Обновить",
+            onAction = onRefresh,
+            modifier = modifier,
+        )
     }
 }

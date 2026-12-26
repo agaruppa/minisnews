@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -39,7 +38,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +60,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.agaruppa.minisnews.App
@@ -70,6 +68,7 @@ import io.github.agaruppa.minisnews.data.MarkdownArticle
 import io.github.agaruppa.minisnews.data.MarkdownExport
 import io.github.agaruppa.minisnews.parse.ArticleBlock
 import io.github.agaruppa.minisnews.parse.TextRun
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -208,25 +207,23 @@ fun ReaderScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            // Общая шапка вложенного экрана: стрелка «Назад» слева, название канала, действия.
+            MinisTopAppBar(
                 title = {
                     Text(
                         text = ui.feedTitle?.takeIf { it.isNotBlank() } ?: "Статья",
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
-                    }
-                },
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = { state.toggleStar() }) {
                         Icon(
                             Icons.Default.Star,
                             contentDescription = "Звезда",
                             tint = if (ui.isStarred) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            else MaterialTheme.colorScheme.outline,
                         )
                     }
                     IconButton(onClick = { share() }, enabled = !ui.url.isNullOrBlank()) {
@@ -268,20 +265,19 @@ fun ReaderScreen(
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when {
-                // «Уменьшить анимацию» (5.4): вместо крутящегося индикатора — текст.
-                ui.loading -> if (ui.reduceMotion) {
-                    Text(
-                        text = "Загрузка…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                } else {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                }
+                // «Уменьшить анимацию» (5.4): вместо крутящегося индикатора — только текст.
+                ui.loading -> LoadingState(
+                    text = "Загрузка…",
+                    reduceMotion = ui.reduceMotion,
+                    modifier = Modifier.align(Alignment.Center),
+                )
 
-                !ui.found -> Text(
-                    text = "Статья не найдена",
-                    style = MaterialTheme.typography.bodyLarge,
+                // Статьи нет в базе (удалена, битая ссылка) — общее состояние ошибки.
+                !ui.found -> ErrorState(
+                    title = "Статья не найдена",
+                    message = "Возможно, она удалена или ещё не загружена.",
+                    retryLabel = "Повторить",
+                    onRetry = { state.load() },
                     modifier = Modifier.align(Alignment.Center),
                 )
 
@@ -301,7 +297,7 @@ fun ReaderScreen(
                 ) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     item(key = "header") {
-                        Column(modifier = Modifier.fillMaxWidth().padding(readerStyle.marginDp.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(Dimensions.readerMargin(readerStyle.marginDp))) {
                             Text(
                                 text = (if (ui.showTranslation) ui.translatedTitle else null)
                                     ?.takeIf { it.isNotBlank() }
@@ -310,7 +306,7 @@ fun ReaderScreen(
                                 style = readerStyle.title,
                                 fontWeight = FontWeight.Bold,
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(Dimensions.Gap))
                             Text(
                                 text = buildString {
                                     ui.feedTitle?.takeIf { it.isNotBlank() }?.let { append(it).append(" · ") }
@@ -320,7 +316,7 @@ fun ReaderScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = readerStyle.secondary,
                             )
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(Dimensions.CardPadding))
                             HorizontalDivider()
                         }
                     }
@@ -328,11 +324,11 @@ fun ReaderScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = readerStyle.marginDp.dp, vertical = 4.dp),
+                                .padding(horizontal = Dimensions.readerMargin(readerStyle.marginDp), vertical = Dimensions.GapHalf),
                         ) {
                             when {
                                 ui.translating -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    CircularProgressIndicator(modifier = Modifier.size(Dimensions.IconSmall), strokeWidth = Dimensions.Stroke)
                                     Text(
                                         text = "  Перевожу…",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -344,7 +340,7 @@ fun ReaderScreen(
                                     OutlinedButton(onClick = { state.toggleTranslation() }) {
                                         Text(if (ui.showTranslation) "Показать оригинал" else "Показать перевод")
                                     }
-                                    Spacer(Modifier.size(8.dp))
+                                    Spacer(Modifier.size(Dimensions.Gap))
                                     TextButton(onClick = { state.translate(force = true) }) {
                                         Text("Перевести заново")
                                     }
@@ -355,7 +351,7 @@ fun ReaderScreen(
                                 }
                             }
                             ui.translateError?.let { message ->
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(Dimensions.GapHalf))
                                 Text(
                                     text = "Перевод не удался: $message",
                                     style = MaterialTheme.typography.bodySmall,
@@ -367,7 +363,7 @@ fun ReaderScreen(
                             }
                             if (ui.translateError == null) {
                                 ui.translateNotice?.let { notice ->
-                                    Spacer(Modifier.height(4.dp))
+                                    Spacer(Modifier.height(Dimensions.GapHalf))
                                     Text(
                                         text = notice,
                                         style = MaterialTheme.typography.bodySmall,
@@ -382,12 +378,12 @@ fun ReaderScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = readerStyle.marginDp.dp, vertical = 4.dp),
+                                    .padding(horizontal = Dimensions.readerMargin(readerStyle.marginDp), vertical = Dimensions.GapHalf),
                             ) {
                                 if (ui.loadingFullText) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                        Spacer(Modifier.height(4.dp))
+                                        CircularProgressIndicator(modifier = Modifier.size(Dimensions.IconSmall), strokeWidth = Dimensions.Stroke)
+                                        Spacer(Modifier.height(Dimensions.GapHalf))
                                         Text(
                                             text = "  Загружаю полный текст…",
                                             style = MaterialTheme.typography.bodyMedium,
@@ -400,7 +396,7 @@ fun ReaderScreen(
                                     }
                                 }
                                 ui.fullTextError?.let { message ->
-                                    Spacer(Modifier.height(6.dp))
+                                    Spacer(Modifier.height(Dimensions.GapHalf))
                                     Text(
                                         text = "Не удалось загрузить: $message",
                                         style = MaterialTheme.typography.bodySmall,
@@ -432,7 +428,7 @@ fun ReaderScreen(
                                     state = pagerState,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height((screenHeight * 0.72f).dp),
+                                        .height(Dimensions.screenFraction(screenHeight)),
                                 ) { page ->
                                     Column(
                                         modifier = Modifier
@@ -450,7 +446,7 @@ fun ReaderScreen(
                                     color = readerStyle.secondary,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = readerStyle.marginDp.dp, vertical = 6.dp),
+                                        .padding(horizontal = Dimensions.readerMargin(readerStyle.marginDp), vertical = Dimensions.GapHalf),
                                 )
                             }
                         }
@@ -461,7 +457,7 @@ fun ReaderScreen(
                     }
                     if (blocks.isEmpty()) {
                         item(key = "empty") {
-                            Column(modifier = Modifier.fillMaxWidth().padding(readerStyle.marginDp.dp)) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(Dimensions.readerMargin(readerStyle.marginDp))) {
                                 Text(
                                     text = ui.plainFallback?.takeIf { it.isNotBlank() }
                                         ?: "В ленте нет текста этой статьи — откройте оригинал в браузере.",
@@ -469,7 +465,7 @@ fun ReaderScreen(
                                     color = readerStyle.text,
                                 )
                                 if (!ui.url.isNullOrBlank()) {
-                                    Spacer(Modifier.height(12.dp))
+                                    Spacer(Modifier.height(Dimensions.CardPadding))
                                     Text(
                                         text = "Открыть в браузере",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -480,7 +476,7 @@ fun ReaderScreen(
                             }
                         }
                     }
-                    item(key = "tail") { Spacer(Modifier.height(32.dp)) }
+                    item(key = "tail") { Spacer(Modifier.height(Dimensions.PageBottom)) }
                     }
                 }
             }
@@ -544,7 +540,7 @@ private fun rememberReaderStyle(ui: ReaderUi): ReaderStyle {
         background = background,
         text = text,
         secondary = secondary,
-        title = typo.headlineSmall.scaled(),
+        title = typo.headlineMedium.scaled(),
         body = typo.bodyLarge.scaled(),
         heading1 = typo.headlineSmall.scaled(),
         heading2 = typo.titleLarge.scaled(),
@@ -557,7 +553,7 @@ private fun rememberReaderStyle(ui: ReaderUi): ReaderStyle {
 
 @Composable
 private fun BlockView(block: ArticleBlock, onLink: (String) -> Unit, style: ReaderStyle) {
-    val pad = style.marginDp.dp
+    val pad = Dimensions.readerMargin(style.marginDp)
     when (block) {
         is ArticleBlock.Heading -> RunsText(
             runs = block.runs,
@@ -567,14 +563,14 @@ private fun BlockView(block: ArticleBlock, onLink: (String) -> Unit, style: Read
                 else -> style.heading3
             }.copy(fontWeight = FontWeight.Bold),
             onLink = onLink,
-            modifier = Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 16.dp, bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = pad, end = pad, top = Dimensions.Screen, bottom = Dimensions.GapHalf),
         )
 
         is ArticleBlock.Paragraph -> RunsText(
             runs = block.runs,
             style = style.body,
             onLink = onLink,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = Dimensions.GapHalf),
         )
 
         is ArticleBlock.Quote -> RunsText(
@@ -583,17 +579,17 @@ private fun BlockView(block: ArticleBlock, onLink: (String) -> Unit, style: Read
             onLink = onLink,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = pad + 12.dp, end = pad, top = 6.dp, bottom = 6.dp),
+                .padding(start = pad + Dimensions.CardPadding, end = pad, top = Dimensions.GapHalf, bottom = Dimensions.GapHalf),
         )
 
         is ArticleBlock.ListItem -> Row(
-            modifier = Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 3.dp, bottom = 3.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = pad, end = pad, top = Dimensions.GapHalf, bottom = Dimensions.GapHalf),
         ) {
             Text(
                 text = if (block.ordered) "${block.number ?: 1}." else "•",
                 style = style.body,
                 color = style.text,
-                modifier = Modifier.padding(end = 8.dp),
+                modifier = Modifier.padding(end = Dimensions.Gap),
             )
             RunsText(
                 runs = block.runs,
@@ -611,7 +607,7 @@ private fun BlockView(block: ArticleBlock, onLink: (String) -> Unit, style: Read
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = pad, vertical = 8.dp),
+                    .padding(horizontal = pad, vertical = Dimensions.Gap),
             )
         }
     }

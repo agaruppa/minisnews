@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.SavedSearch
@@ -51,6 +52,7 @@ import io.github.agaruppa.minisnews.data.SearchFilterSummary
 import io.github.agaruppa.minisnews.data.SearchPeriod
 import io.github.agaruppa.minisnews.data.SearchQuery
 import io.github.agaruppa.minisnews.data.db.ArticleCard
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -143,8 +145,8 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+                horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FilterChip(
@@ -173,7 +175,7 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
                 )
             }
             if (saved.isNotEmpty()) {
@@ -195,25 +197,24 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
                 Text(
                     text = "Ищу…",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
                 )
             }
             when {
-                error != null -> Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "Поиск не выполнен: $error",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                error != null -> ErrorState(
+                    title = "Поиск не выполнен",
+                    message = error ?: "",
+                    onRetry = { reload++ },
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-                results.isNotEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                results.isNotEmpty() -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = Dimensions.PageBottom),
+                ) {
                     items(count = results.size, key = { results[it].id }) { index ->
                         val card = results[index]
+                        // Те же карточки, что и в журнале: три раскладки и три размера.
                         ArticleRow(
                             card = card,
                             onClick = { onOpenArticle(card.id) },
@@ -230,30 +231,25 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
                                 }
                             },
                         )
-                        HorizontalDivider()
                     }
                 }
 
-                searched && canSearch -> Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("Ничего не найдено", style = MaterialTheme.typography.bodyLarge)
-                }
+                searched && canSearch -> EmptyState(
+                    icon = Icons.Default.Search,
+                    title = "Ничего не найдено",
+                    text = if (active.hasFilters) "Попробуйте другое слово или снимите фильтры."
+                    else "Попробуйте другое слово или проверьте раскладку клавиатуры.",
+                    secondaryLabel = if (active.hasFilters) "Сбросить фильтры" else null,
+                    onSecondary = if (active.hasFilters) ({ filters = SearchQuery() }) else null,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-                else -> Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "Введите слово или начало слова (минимум 2 буквы) " +
-                            "или выберите фильтр.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                else -> EmptyState(
+                    icon = Icons.Default.Search,
+                    title = "Поиск по статьям",
+                    text = "Введите слово или начало слова (минимум 2 буквы) или выберите фильтр.",
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }
@@ -269,7 +265,7 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = Dimensions.ScreenWide),
             ) {
                 ChoiceRow(
                     title = "Канал",
@@ -292,7 +288,9 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
                     },
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Только звёзды", modifier = Modifier.weight(1f))
@@ -303,7 +301,9 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = { filters = SearchQuery() }) { Text("Сбросить фильтры") }
@@ -382,8 +382,8 @@ private fun SavedSearchRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (s in saved) {
@@ -394,7 +394,7 @@ private fun SavedSearchRow(
                     // Свой чипс: M3 не добавляет ему минимальную область нажатия,
                     // поэтому 48 dp задаём сами (гайдлайн: цель нажатия >= 48 dp).
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = Dimensions.Touch)
                         .combinedClickable(
                             onClick = { onApply(s) },
                             onLongClick = { onMenu(s.id) },
@@ -404,7 +404,10 @@ private fun SavedSearchRow(
                         Text(
                             text = s.name,
                             style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(
+                                horizontal = Dimensions.CardPadding,
+                                vertical = Dimensions.Gap,
+                            ),
                         )
                     }
                 }

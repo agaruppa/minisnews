@@ -168,6 +168,19 @@ class BackupCodecTest {
     }
 
     @Test
+    fun dynamicThemeModeIsAcceptedOnImport() {
+        // Этап 1 редизайна добавил режим темы «dynamic» (обои Material You): импорт
+        // бэкапа не должен его отбрасывать как неизвестное значение.
+        val json = """{"app":"minisnews","version":1,"settings":{"theme_mode":"dynamic"}}"""
+        val result = BackupCodec.decode(json)
+
+        assertTrue(result.ok)
+        assertEquals(0, result.skipped.size)
+        assertEquals("dynamic", result.applied[Setting.THEME_MODE.id])
+        assertTrue(BackupPlan.includes(Setting.THEME_MODE))
+    }
+
+    @Test
     fun brokenJsonIsRejectedWithReason() {
         for (bad in listOf("", "{", "{\"app\":\"minisnews\",", "не json", "[]", "{\"app\":\"minisnews\"}")) {
             val result = BackupCodec.decode(bad)

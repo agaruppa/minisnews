@@ -7,18 +7,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.FeedRepository
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -27,19 +32,20 @@ import kotlinx.coroutines.launch
  * Названия разделов и пунктов — как в MyNews (values-ru/strings.xml).
  */
 
-/** Заголовок раздела настроек. */
+/** Заголовок раздела настроек: над карточкой-секцией, `labelLarge` Medium. */
 @Composable
 internal fun SectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Dimensions.Screen, end = Dimensions.Screen, top = Dimensions.SectionTop, bottom = Dimensions.GapHalf),
     )
 }
 
-/** Переключатель «название — подпись — Switch». */
+/** Переключатель «название — подпись — Switch»: строка [ListItem], зона касания ≥ 56 dp. */
 @Composable
 internal fun SwitchRow(
     title: String,
@@ -47,25 +53,19 @@ internal fun SwitchRow(
     onChange: (Boolean) -> Unit,
     subtitle: String? = null,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title)
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+    ListItem(
+        modifier = Modifier.fillMaxWidth(),
+        headlineContent = { Text(title) },
+        supportingContent = subtitle?.let { text -> { Text(text) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+    )
 }
 
-/** Выбор одного варианта из списка чипами (строкой с горизонтальной прокруткой). */
+/**
+ * Выбор одного варианта: 2–4 варианта — сегментированные кнопки M3
+ * ([SingleChoiceSegmentedButtonRow]), больше — чипы строкой с горизонтальной прокруткой.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChoiceRow(
     title: String,
@@ -74,32 +74,62 @@ internal fun ChoiceRow(
     onSelect: (String) -> Unit,
     subtitle: String? = null,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Dimensions.Gap, bottom = Dimensions.GapHalf),
+    ) {
         Text(
             text = title,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = Dimensions.Screen),
         )
         if (subtitle != null) {
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = Dimensions.Screen),
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for ((value, label) in options) {
-                FilterChip(
-                    selected = selected == value,
-                    onClick = { onSelect(value) },
-                    label = { Text(label) },
-                )
+        if (options.size in 2..4) {
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+            ) {
+                options.forEachIndexed { index, (value, label) ->
+                    SegmentedButton(
+                        selected = selected == value,
+                        onClick = { onSelect(value) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                        modifier = Modifier.weight(1f),
+                        label = {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        },
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+                horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
+            ) {
+                for ((value, label) in options) {
+                    FilterChip(
+                        selected = selected == value,
+                        onClick = { onSelect(value) },
+                        label = { Text(label) },
+                    )
+                }
             }
         }
     }

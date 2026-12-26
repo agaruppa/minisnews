@@ -1,33 +1,20 @@
 package io.github.agaruppa.minisnews.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import io.github.agaruppa.minisnews.data.db.ArticleCard
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import java.time.Instant
 import java.time.ZoneId
 
@@ -100,12 +87,14 @@ object CardSizes {
 
 /**
  * Карточка статьи в журнале и поиске: заголовок, канал, время, картинка.
- * Непрочитанная — плотнее по цвету и с точкой; тап — читалка, долгий тап — прочитано/непрочитано.
+ * Непрочитанная — карточка `surfaceContainerHigh`, заголовок SemiBold и точка 8 dp `primary`;
+ * прочитанная — `surfaceContainerLow` и Normal. Тап — читалка, долгий тап — прочитано/непрочитано.
  *
  * Вид задаётся настройками 5.2: [layout] (журнал / карточки / компактный), [cardSize]
  * (мелкие / обычные / крупные), [shortenTitles] (короткие заголовки), [showImage].
+ * Геометрия и цвета — из `ui.theme` ([Dimensions], `MaterialTheme.shapes`), детали карточки —
+ * в `ArticleCard.kt`.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ArticleRow(
     card: ArticleCard,
@@ -120,6 +109,7 @@ fun ArticleRow(
     shortenTitles: Boolean = false,
     showImage: Boolean = true,
 ) {
+    val unread = !card.isRead
     val title = (if (showTranslated) card.translatedTitle?.takeIf { it.isNotBlank() } else null)
         ?: card.title?.takeIf { it.isNotBlank() }
         ?: "(без заголовка)"
@@ -128,110 +118,73 @@ fun ArticleRow(
         shortenTitles -> 2
         else -> 3
     }
-    val imageDp = when (cardSize) {
-        CardSizes.SMALL -> 56
-        CardSizes.LARGE -> 96
-        else -> 72
+    // Превью: 56 / 72 / 96 dp по размеру карточки.
+    val thumbnail = when (cardSize) {
+        CardSizes.SMALL -> Dimensions.ThumbnailSmall
+        CardSizes.LARGE -> Dimensions.ThumbnailLarge
+        else -> Dimensions.Thumbnail
     }
+    // Картинка во всю ширину (раскладка «Карточки»): высота 120 / 168 / 224 dp.
+    val wideImage = when (cardSize) {
+        CardSizes.SMALL -> Dimensions.CardImageSmall
+        CardSizes.LARGE -> Dimensions.CardImageLarge
+        else -> Dimensions.CardImageMedium
+    }
+    // Вертикальные поля внутри карточки: компактная — 4 dp, крупная — 12 dp, обычная — 8 dp.
     val padV = when {
-        layout == ListLayouts.COMPACT -> 6
-        cardSize == CardSizes.LARGE -> 12
-        else -> 10
+        layout == ListLayouts.COMPACT -> Dimensions.GapHalf
+        cardSize == CardSizes.LARGE -> Dimensions.CardPadding
+        else -> Dimensions.Gap
     }
+    // Компактная раскладка — самая плотная, поэтому заголовок на ступень меньше.
+    val titleStyle = if (layout == ListLayouts.COMPACT) MaterialTheme.typography.titleSmall
+    else MaterialTheme.typography.titleMedium
     val hasImage = showImage && !card.imageUrl.isNullOrBlank()
 
-    Surface(
-        color = if (card.isRead) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
+    ArticleCardSurface(
+        unread = unread,
+        onClick = onClick,
+        onLongClick = onToggleRead,
+        // Горизонтальные поля карточки — 12 dp, вертикальные — по раскладке и размеру.
+        contentPadding = PaddingValues(
+            start = Dimensions.CardPadding,
+            end = Dimensions.CardPadding,
+            top = padV,
+            bottom = padV,
+        ),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = onToggleRead)
-                .padding(start = 12.dp, end = 4.dp, top = padV.dp, bottom = padV.dp),
+        if (layout == ListLayouts.CARDS && hasImage) {
+            ArticleThumbnailWide(model = card.imageUrl, height = wideImage)
+            Spacer(Modifier.height(Dimensions.Gap))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
         ) {
-            if (layout == ListLayouts.CARDS && hasImage) {
-                AsyncImage(
-                    model = card.imageUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(
-                            when (cardSize) {
-                                CardSizes.SMALL -> 120.dp
-                                CardSizes.LARGE -> 220.dp
-                                else -> 170.dp
-                            }
-                        )
-                        .clip(RoundedCornerShape(8.dp)),
+            Column(modifier = Modifier.weight(1f)) {
+                ArticleTitle(text = title, style = titleStyle, unread = unread, maxLines = titleLines)
+                Spacer(Modifier.height(Dimensions.GapHalf))
+                ArticleMetaLine(
+                    text = (card.feedTitle?.takeIf { it.isNotBlank() } ?: card.feedUrl) +
+                        " · " + timeLabel(card.publishedAt),
+                    unread = unread,
                 )
-                Spacer(Modifier.height(8.dp))
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+                if (layout != ListLayouts.COMPACT && !card.summary.isNullOrBlank()) {
+                    Spacer(Modifier.height(Dimensions.GapHalf))
                     Text(
-                        text = title,
-                        style = if (layout == ListLayouts.CARDS) MaterialTheme.typography.titleMedium
-                        else MaterialTheme.typography.titleSmall,
-                        fontWeight = if (card.isRead) FontWeight.Normal else FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = titleLines,
+                        text = card.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (shortenTitles) 1 else if (layout == ListLayouts.CARDS) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!card.isRead) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(4.dp),
-                                modifier = Modifier.size(8.dp),
-                            ) {}
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = (card.feedTitle?.takeIf { it.isNotBlank() } ?: card.feedUrl) +
-                                " · " + timeLabel(card.publishedAt),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (layout != ListLayouts.COMPACT && !card.summary.isNullOrBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = card.summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = if (shortenTitles) 1 else if (layout == ListLayouts.CARDS) 3 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (layout != ListLayouts.CARDS && hasImage) {
-                    Spacer(Modifier.width(8.dp))
-                    AsyncImage(
-                        model = card.imageUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(imageDp.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                    )
-                }
-                IconButton(onClick = onToggleStar) {
-                    Icon(
-                        imageVector = Icons.Default.Star,
-                        contentDescription = if (card.isStarred) "Убрать звезду" else "В звезду",
-                        tint = if (card.isStarred) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
+            if (layout != ListLayouts.CARDS && hasImage) {
+                Spacer(Modifier.width(Dimensions.Gap))
+                ArticleThumbnailSquare(model = card.imageUrl, size = thumbnail)
+            }
+            ArticleStarButton(starred = card.isStarred, onClick = onToggleStar)
         }
     }
 }

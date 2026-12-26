@@ -79,7 +79,7 @@ object BackupRules {
         Setting.CARD_SIZE to setOf("small", "medium", "large"),
         Setting.READER_FONT to setOf("normal", "bold", "mono"),
         Setting.READER_THEME to setOf("app", "light", "dark", "sepia"),
-        Setting.THEME_MODE to setOf("launcher", "system", "light", "dark"),
+        Setting.THEME_MODE to setOf("launcher", "dynamic", "system", "light", "dark"),
         Setting.READER_SWIPE_UP to setOf("disabled", "full_text", "previous"),
         Setting.READER_SWIPE_DOWN to setOf("disabled", "open_browser", "next", "full_text"),
         Setting.LIST_SWIPE_START to setOf("disabled", "toggle_read", "toggle_star", "open_browser", "share"),

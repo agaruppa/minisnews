@@ -4,19 +4,18 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -29,7 +28,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -37,6 +35,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,11 +48,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.data.db.FolderEntity
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,6 +81,8 @@ fun SubscriptionsScreen(app: App) {
     val refresh by state.refresh.collectAsStateWithLifecycle()
     val adding by state.adding.collectAsStateWithLifecycle()
     val message by state.message.collectAsStateWithLifecycle()
+    // «Уменьшить анимацию» (5.4): полоса обновления не бежит, остаётся только счётчик.
+    val prefs by app.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -206,117 +208,131 @@ fun SubscriptionsScreen(app: App) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (refresh.running) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(
-                    text = "Обновление: ${refresh.done} из ${refresh.total}",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            if (feeds.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "Каналов пока нет. Нажмите «Канал» — можно вставить адрес сайта или ссылку на ленту.",
-                        style = MaterialTheme.typography.bodyLarge,
+            RefreshStrip(
+                running = refresh.running,
+                done = refresh.done,
+                total = refresh.total,
+                reduceMotion = prefs.reduceMotion,
+            )
+            // Потянуть вниз — обновить все каналы.
+            PullToRefreshBox(
+                isRefreshing = refresh.running,
+                onRefresh = { state.refreshAll() },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (feeds.isEmpty()) {
+                    EmptyState(
+                        icon = Icons.AutoMirrored.Filled.List,
+                        title = "Каналов пока нет",
+                        text = "Нажмите «Канал» — можно вставить адрес сайта или ссылку на ленту.",
+                        actionLabel = "Добавить канал",
+                        onAction = { showAddFeed = true },
+                        modifier = Modifier.fillMaxSize(),
                     )
-                }
-            } else {
-                val sortedFolders = folders.sortedBy { it.position }
-                val noFolder = feeds.filter { it.folderId == null || sortedFolders.none { f -> f.id == it.folderId } }
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    if (noFolder.isNotEmpty()) {
-                        item(key = "hdr-none") {
-                            Text(
-                                text = "Без папки",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
-                            )
-                        }
-                        items(count = noFolder.size, key = { "f-${noFolder[it].id}" }) { i ->
-                            val feed = noFolder[i]
-                            FeedRow(
-                                feed = feed,
-                                unread = unread[feed.id] ?: 0,
-                                today = today[feed.id] ?: 0,
-                                onRename = { renameFeed = feed },
-                                onMove = { moveFeed = feed },
-                                onQuota = { quotaFeed = feed },
-                                onRefresh = { state.refreshFeed(feed) },
-                                onDelete = { deleteFeed = feed },
-                            )
-                            HorizontalDivider()
-                        }
-                    }
-                    for (folder in sortedFolders) {
-                        val inFolder = feeds.filter { it.folderId == folder.id }
-                        item(key = "hdr-${folder.id}") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 4.dp, top = 14.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                } else {
+                    val sortedFolders = folders.sortedBy { it.position }
+                    val noFolder = feeds.filter { it.folderId == null || sortedFolders.none { f -> f.id == it.folderId } }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = Dimensions.PageBottom),
+                    ) {
+                        if (noFolder.isNotEmpty()) {
+                            item(key = "hdr-none") {
                                 Text(
-                                    text = "${folder.name} (${inFolder.size})",
+                                    text = "Без папки",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = Dimensions.Screen,
+                                            top = Dimensions.SectionTop,
+                                            bottom = Dimensions.GapHalf,
+                                        ),
                                 )
-                                var folderMenu by remember { mutableStateOf(false) }
-                                Box {
-                                    IconButton(onClick = { folderMenu = true }) {
-                                        Icon(Icons.Default.MoreVert, contentDescription = "Действия с папкой")
-                                    }
-                                    DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
-                                        DropdownMenuItem(
-                                            text = { Text("Переименовать") },
-                                            onClick = {
-                                                folderMenu = false
-                                                renameFolder = folder
-                                            },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Обновить папку") },
-                                            onClick = {
-                                                folderMenu = false
-                                                state.refreshFolder(folder)
-                                            },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Удалить") },
-                                            onClick = {
-                                                folderMenu = false
-                                                deleteFolder = folder
-                                            },
-                                        )
+                            }
+                            items(count = noFolder.size, key = { "f-${noFolder[it].id}" }) { i ->
+                                val feed = noFolder[i]
+                                FeedRow(
+                                    feed = feed,
+                                    unread = unread[feed.id] ?: 0,
+                                    today = today[feed.id] ?: 0,
+                                    onRename = { renameFeed = feed },
+                                    onMove = { moveFeed = feed },
+                                    onQuota = { quotaFeed = feed },
+                                    onRefresh = { state.refreshFeed(feed) },
+                                    onDelete = { deleteFeed = feed },
+                                )
+                                HorizontalDivider()
+                            }
+                        }
+                        for (folder in sortedFolders) {
+                            val inFolder = feeds.filter { it.folderId == folder.id }
+                            item(key = "hdr-${folder.id}") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = Dimensions.Screen,
+                                            end = Dimensions.GapHalf,
+                                            top = Dimensions.SectionTop,
+                                            bottom = Dimensions.GapHalf,
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${folder.name} (${inFolder.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    var folderMenu by remember { mutableStateOf(false) }
+                                    Box {
+                                        IconButton(onClick = { folderMenu = true }) {
+                                            Icon(Icons.Default.MoreVert, contentDescription = "Действия с папкой")
+                                        }
+                                        DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text("Переименовать") },
+                                                onClick = {
+                                                    folderMenu = false
+                                                    renameFolder = folder
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Обновить папку") },
+                                                onClick = {
+                                                    folderMenu = false
+                                                    state.refreshFolder(folder)
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Удалить") },
+                                                onClick = {
+                                                    folderMenu = false
+                                                    deleteFolder = folder
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                        items(count = inFolder.size, key = { "f-${inFolder[it].id}" }) { i ->
-                            val feed = inFolder[i]
-                            FeedRow(
-                                feed = feed,
-                                unread = unread[feed.id] ?: 0,
-                                today = today[feed.id] ?: 0,
-                                onRename = { renameFeed = feed },
-                                onMove = { moveFeed = feed },
-                                onQuota = { quotaFeed = feed },
-                                onRefresh = { state.refreshFeed(feed) },
-                                onDelete = { deleteFeed = feed },
-                            )
-                            HorizontalDivider()
+                            items(count = inFolder.size, key = { "f-${inFolder[it].id}" }) { i ->
+                                val feed = inFolder[i]
+                                FeedRow(
+                                    feed = feed,
+                                    unread = unread[feed.id] ?: 0,
+                                    today = today[feed.id] ?: 0,
+                                    onRename = { renameFeed = feed },
+                                    onMove = { moveFeed = feed },
+                                    onQuota = { quotaFeed = feed },
+                                    onRefresh = { state.refreshFeed(feed) },
+                                    onDelete = { deleteFeed = feed },
+                                )
+                                HorizontalDivider()
+                            }
                         }
                     }
-                    item(key = "tail") { Spacer(Modifier.width(1.dp).padding(24.dp)) }
                 }
             }
         }
@@ -459,7 +475,7 @@ private fun FolderChoice(label: String, selected: Boolean, onClick: () -> Unit) 
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(vertical = Dimensions.CardPadding),
     )
 }
 
@@ -476,7 +492,14 @@ private fun FeedRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = Dimensions.Screen,
+                end = Dimensions.GapHalf,
+                top = Dimensions.CardPadding,
+                bottom = Dimensions.CardPadding,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
