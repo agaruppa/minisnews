@@ -82,6 +82,7 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
         )
     }
     val feeds by state.feeds.collectAsStateWithLifecycle()
+    val loaded by state.loaded.collectAsStateWithLifecycle()
     val folders by state.folders.collectAsStateWithLifecycle()
     val unread by state.unreadByFeed.collectAsStateWithLifecycle()
     val today by state.todayCounts.collectAsStateWithLifecycle()
@@ -338,16 +339,20 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (feeds.isEmpty()) {
-                    EmptyState(
-                        icon = Icons.AutoMirrored.Filled.List,
-                        title = "Каналов пока нет",
-                        text = "Добавьте канал по адресу сайта или импортируйте готовый список подписок из OPML.",
-                        actionLabel = "Добавить канал",
-                        onAction = { showAddFeed = true },
-                        secondaryLabel = "Импорт OPML",
-                        onSecondary = { showImportOpml = true },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (loaded) {
+                        EmptyState(
+                            icon = Icons.AutoMirrored.Filled.List,
+                            title = "Каналов пока нет",
+                            text = "Добавьте канал по адресу сайта или импортируйте готовый список подписок из OPML.",
+                            actionLabel = "Добавить канал",
+                            onAction = { showAddFeed = true },
+                            secondaryLabel = "Импорт OPML",
+                            onSecondary = { showImportOpml = true },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(Modifier.fillMaxSize())
+                    }
                 } else {
                     val sortedFolders = folders.sortedBy { it.position }
                     val noFolder = feeds.filter { it.folderId == null || sortedFolders.none { f -> f.id == it.folderId } }

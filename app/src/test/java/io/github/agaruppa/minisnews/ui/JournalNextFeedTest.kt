@@ -115,4 +115,22 @@ class JournalNextFeedTest {
         assertTrue(state.selectNextFeed())
         assertEquals(first, state.query.value.feedId)
     }
+
+    @Test
+    fun loadedIsFalseBeforeFirstDbSnapshotAndTrueAfter() = runBlocking {
+        assertFalse("до подписки на БД loaded должен быть false", state.loaded.value)
+        val c1 = scope.launch { state.articles.collect { } }
+        val c2 = scope.launch { state.feeds.collect { } }
+        val c3 = scope.launch { state.loaded.collect { } }
+        try {
+            withTimeout(10_000) {
+                while (!state.loaded.value) delay(20)
+            }
+            assertTrue(state.loaded.value)
+        } finally {
+            c1.cancel()
+            c2.cancel()
+            c3.cancel()
+        }
+    }
 }

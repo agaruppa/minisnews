@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,7 +33,13 @@ class SubscriptionsState(
     private val scope: CoroutineScope,
 ) {
 
+    private val _feedsLoaded = MutableStateFlow(false)
+
+    /** Первый снимок каналов из БД получен (чтобы пустой экран не мигал при открытии). */
+    val loaded: StateFlow<Boolean> = _feedsLoaded.asStateFlow()
+
     val feeds: StateFlow<List<FeedEntity>> = repo.feeds
+        .onEach { _feedsLoaded.value = true }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val folders: StateFlow<List<FolderEntity>> = repo.folders

@@ -144,6 +144,7 @@ fun JournalScreen(
     onOpenSettings: () -> Unit = {},
 ) {
     val articles by state.articles.collectAsStateWithLifecycle()
+    val loaded by state.loaded.collectAsStateWithLifecycle()
     val query by state.query.collectAsStateWithLifecycle()
     val feeds by state.feeds.collectAsStateWithLifecycle()
     val folders by state.folders.collectAsStateWithLifecycle()
@@ -838,12 +839,16 @@ fun JournalScreen(
                         ),
                 ) {
                     if (articles.isEmpty()) {
-                        JournalEmptyState(
-                            noFeeds = feeds.isEmpty(),
-                            filter = query.filter,
-                            onAddFeed = onOpenSubscriptions,
-                            onRefresh = { state.refreshScope(RefreshScope.All) },
-                        )
+                        if (loaded) {
+                            JournalEmptyState(
+                                noFeeds = feeds.isEmpty(),
+                                filter = query.filter,
+                                onAddFeed = onOpenSubscriptions,
+                                onRefresh = { state.refreshScope(RefreshScope.All) },
+                            )
+                        } else {
+                            Box(Modifier.fillMaxSize())
+                        }
                     } else if (isMagazine) {
                         LazyColumn(
                             state = listState,

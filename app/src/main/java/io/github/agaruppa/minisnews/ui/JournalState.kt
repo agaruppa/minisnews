@@ -64,6 +64,16 @@ class JournalState(
     val uiSettings: StateFlow<AppSettings> = settings.settings
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
+    private val _articlesLoaded = MutableStateFlow(false)
+    private val _feedsLoaded = MutableStateFlow(false)
+
+    /**
+     * Первый снимок статей и каналов из БД получен.
+     * Пока false — пустой экран «Каналов пока нет» не показываем, чтобы не мигал при старте.
+     */
+    val loaded: StateFlow<Boolean> = combine(_articlesLoaded, _feedsLoaded) { a, f -> a && f }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** Сортировка берётся из настроек и перезапрашивает журнал при смене. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val articles: StateFlow<List<ArticleCard>> = combine(
@@ -80,6 +90,7 @@ class JournalState(
                 sort = sort,
             )
         }
+        .onEach { _articlesLoaded.value = true }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Показывать переведённые заголовки в списке (5.6). */
@@ -93,6 +104,7 @@ class JournalState(
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "ru")
 
     val feeds: StateFlow<List<FeedEntity>> = repo.feeds
+        .onEach { _feedsLoaded.value = true }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val folders: StateFlow<List<FolderEntity>> = repo.folders
