@@ -273,9 +273,13 @@ class TranslationEngineTest {
 
     @Test
     fun badKeyFromProviderSurfacesAsFailure() = runBlocking {
+        val before = settings.translationUsage(todayKey())
         httpStatus = 401
         val r = engine.translate(articleId) as TranslateOutcome.Failed
         assertTrue("сообщение про ключ: ${r.message}", r.message.contains("401"))
+        val after = settings.translationUsage(todayKey())
+        assertEquals("ошибка HTTP не списывает дневной лимит символов", before.chars, after.chars)
+        assertEquals("счётчик активных вернулся в 0", 0, engine.active.value)
     }
 
     @Test

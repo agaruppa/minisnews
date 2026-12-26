@@ -54,14 +54,29 @@ object OpmlImport {
         return clip.getItemAt(0).coerceToText(context)?.toString()
     }
 
+    /** Верхний предел размера OPML-файла (защита от OOM на случайном большом файле). */
+    const val MAX_OPML_BYTES = 10 * 1024 * 1024
+
     /** Читает содержимое файла (блокирующе — вызывать на IO-потоке). */
     fun read(context: Context, payload: Payload): Result<String> {
         val uri = payload.uri
         if (uri != null) {
             return runCatching {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val stream = context.contentResolver.openInputStream(uri)
                     ?: error("файл недоступен")
-                bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                stream.use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > MAX_OPML_BYTES) error("файл слишком большой (> 10 МБ)")
+                        out.write(buf, 0, n)
+                    }
+                }
+                out.toByteArray().toString(Charsets.UTF_8).removePrefix("\uFEFF")
             }
         }
         val text = payload.text

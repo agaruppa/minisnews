@@ -62,10 +62,26 @@ class FeedRepository(private val db: AppDatabase) {
 
     suspend fun moveFeed(feedId: Long, folderId: Long?) = feedDao.setFolder(feedId, folderId)
 
+    private suspend fun deleteBodiesChunked(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        for (chunk in ids.chunked(SQLITE_BIND_CHUNK)) {
+            articleDao.deleteBodies(chunk)
+        }
+    }
+
+    private suspend fun deleteFtsChunked(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        for (chunk in ids.chunked(SQLITE_BIND_CHUNK)) {
+            articleDao.deleteFts(chunk)
+        }
+    }
+
     suspend fun deleteFeed(feedId: Long) {
-        val ids = articleDao.allForFeed(feedId).map { it.id }
-        if (ids.isNotEmpty()) articleDao.deleteFts(ids)
-        feedDao.deleteById(feedId)
+        db.withTransaction {
+            val ids = articleDao.allForFeed(feedId).map { it.id }
+            deleteFtsChunked(ids)
+            feedDao.deleteById(feedId)
+        }
     }
 
     /**
@@ -80,19 +96,15 @@ class FeedRepository(private val db: AppDatabase) {
             val ids = feeds.map { it.id }
             if (ids.isNotEmpty()) {
                 val articleIds = ids.flatMap { feedId -> articleDao.allForFeed(feedId).map { it.id } }
-                if (articleIds.isNotEmpty()) {
-                    articleDao.deleteBodies(articleIds)
-                    articleDao.deleteFts(articleIds)
-                }
+                deleteBodiesChunked(articleIds)
+                deleteFtsChunked(articleIds)
                 for (feedId in ids) articleDao.deleteForFeed(feedId)
             }
             feedDao.deleteAll()
             folderDao.deleteAll()
             // Страховка: осиротевшие хвосты FTS и тел.
-            val orphanFts = articleDao.orphanFtsIds()
-            if (orphanFts.isNotEmpty()) articleDao.deleteFts(orphanFts)
-            val orphanBodies = articleDao.orphanBodyIds()
-            if (orphanBodies.isNotEmpty()) articleDao.deleteBodies(orphanBodies)
+            deleteFtsChunked(articleDao.orphanFtsIds())
+            deleteBodiesChunked(articleDao.orphanBodyIds())
         }
         return removed
     }
@@ -124,25 +136,27 @@ class FeedRepository(private val db: AppDatabase) {
         val outlines = Opml.parse(xml)
         var added = 0
         var skipped = 0
-        val folderIds = folderDao.getAll().associate { it.name.lowercase() to it.id }.toMutableMap()
-        val seen = HashSet<String>()
-        for (o in outlines) {
-            val url = o.xmlUrl.trim()
-            if (url.isEmpty() || !seen.add(url)) {
-                skipped++
-                continue
+        db.withTransaction {
+            val folderIds = folderDao.getAll().associate { it.name.lowercase() to it.id }.toMutableMap()
+            val seen = HashSet<String>()
+            for (o in outlines) {
+                val url = o.xmlUrl.trim()
+                if (url.isEmpty() || !seen.add(url)) {
+                    skipped++
+                    continue
+                }
+                if (feedDao.idByUrl(url) != null) {
+                    skipped++
+                    continue
+                }
+                var folderId: Long? = null
+                o.folder?.takeIf { it.isNotBlank() }?.let { name ->
+                    val key = name.lowercase()
+                    folderId = folderIds[key] ?: addFolder(name).also { folderIds[key] = it }
+                }
+                val id = feedDao.insert(FeedEntity(url = url, title = o.title, siteUrl = o.htmlUrl, folderId = folderId))
+                if (id > 0) added++ else skipped++
             }
-            if (feedDao.idByUrl(url) != null) {
-                skipped++
-                continue
-            }
-            var folderId: Long? = null
-            o.folder?.takeIf { it.isNotBlank() }?.let { name ->
-                val key = name.lowercase()
-                folderId = folderIds[key] ?: addFolder(name).also { folderIds[key] = it }
-            }
-            val id = feedDao.insert(FeedEntity(url = url, title = o.title, siteUrl = o.htmlUrl, folderId = folderId))
-            if (id > 0) added++ else skipped++
         }
         return OpmlMapper.ImportResult(added = added, skipped = skipped)
     }
@@ -228,16 +242,12 @@ class FeedRepository(private val db: AppDatabase) {
         var deleted = 0
         db.withTransaction {
             val ids = articleDao.idsOlderThan(cutoff, keepUnread)
-            if (ids.isNotEmpty()) {
-                articleDao.deleteBodies(ids)
-                articleDao.deleteFts(ids)
-            }
+            deleteBodiesChunked(ids)
+            deleteFtsChunked(ids)
             deleted = articleDao.deleteOlderThan(cutoff, keepUnread)
             // Страховка: осиротевшие хвосты после ручных правок или старых версий.
-            val orphanFts = articleDao.orphanFtsIds()
-            if (orphanFts.isNotEmpty()) articleDao.deleteFts(orphanFts)
-            val orphanBodies = articleDao.orphanBodyIds()
-            if (orphanBodies.isNotEmpty()) articleDao.deleteBodies(orphanBodies)
+            deleteFtsChunked(articleDao.orphanFtsIds())
+            deleteBodiesChunked(articleDao.orphanBodyIds())
         }
         return deleted
     }
@@ -416,6 +426,9 @@ class FeedRepository(private val db: AppDatabase) {
 
         /** Сколько последних статей просматривается при поиске соседей для свайпа (6a). */
         const val NEIGHBOUR_SCAN = 600
+
+        /** Размер батча для SQLite `IN (:ids)` (безопасно ниже лимита 999 на Android 11 / API 30). */
+        const val SQLITE_BIND_CHUNK = 500
 
         /** Короткий хеш текста статьи: по нему видно, что тело уже обновлялось (content_hash). */
         fun sha256(text: String): String {

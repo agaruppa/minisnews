@@ -37,11 +37,9 @@ class PageFetcher(private val client: OkHttpClient) {
                 if (!response.isSuccessful) {
                     return Result.Failure("HTTP ${response.code} ${response.message}".trim())
                 }
-                val bytes = response.body.bytes()
+                val bytes = readBounded(response.body.byteStream(), MAX_BYTES)
+                    ?: return Result.Failure("Страница слишком большая (> ${MAX_BYTES / 1024} КБ)")
                 if (bytes.isEmpty()) return Result.Failure("Пустая страница")
-                if (bytes.size > MAX_BYTES) {
-                    return Result.Failure("Страница слишком большая (${bytes.size / 1024} КБ)")
-                }
                 val charset = charsetOf(bytes, FeedCharsets.charsetFromContentType(response.header("Content-Type")))
                 val html = String(bytes, charset)
                 Result.Ok(html, response.request.url.toString(), charset.name())
@@ -59,6 +57,23 @@ class PageFetcher(private val client: OkHttpClient) {
     companion object {
         /** Предел размера страницы: больше — не статья, а свалка. */
         const val MAX_BYTES = 4 * 1024 * 1024
+
+        /** Потоковое чтение с жёсткой отсечкой до аллокации всего тела в памяти; null — превышен лимит. */
+        internal fun readBounded(stream: java.io.InputStream, maxBytes: Int): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            stream.use { input ->
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, n)
+                }
+            }
+            return out.toByteArray()
+        }
 
         private val META_CHARSET = Regex(
             """<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9._\-]+)""",

@@ -10,6 +10,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.agaruppa.minisnews.App
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,7 +26,11 @@ class RefreshWorker(
         val app = applicationContext as? App ?: return Result.failure()
         return try {
             app.refreshManager.refreshAll()
+            // «В фоне после обновления» (5.6): запускаем перевод и после фонового WorkManager.
+            app.translationEngine.afterRefresh()
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.retry()
         }

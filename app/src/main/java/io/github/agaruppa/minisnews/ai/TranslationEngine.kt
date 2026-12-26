@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -225,31 +226,33 @@ class TranslationEngine(
         if (input == null) return TranslateOutcome.Skipped("Статья уже на языке перевода")
         if (input.texts.isEmpty()) return TranslateOutcome.Failed("В статье нет текста для перевода")
 
-        val day = dayKey()
-        val usage = target.usage(day)
-        if (!TranslationQuota.allows(usage, input.chars, s.translateLimitChars)) {
-            return TranslateOutcome.Skipped(
-                "Дневной лимит символов исчерпан: $usage из ${s.translateLimitChars}"
-            )
-        }
-
         val system = AiContract.systemPrompt(TranslateLangs.promptName(lang), s.cleanArticles)
-        _active.value += 1
+        _active.update { it + 1 }
         try {
             return gate.withPermit {
+                val day = dayKey()
+                val usage = target.usage(day)
+                if (!TranslationQuota.allows(usage, input.chars, s.translateLimitChars)) {
+                    return@withPermit TranslateOutcome.Skipped(
+                        "Дневной лимит символов исчерпан: $usage из ${s.translateLimitChars}"
+                    )
+                }
+
                 var spent = 0
                 var attempts = 0
 
                 suspend fun ask(user: String): AiResult<String> {
-                    attempts++
-                    spent += input.chars
-                    return client.chat(cfg, system, user)
+                    val res = client.chat(cfg, system, user)
+                    if (res is AiResult.Ok) {
+                        attempts++
+                        spent += input.chars
+                    }
+                    return res
                 }
 
                 val first = ask(input.json)
                 if (first is AiResult.Failure) {
-                    target.addUsage(spent, attempts, day)
-                    writeReport(0, 1, spent, first.message)
+                    writeReport(0, 1, 0, first.message)
                     return@withPermit TranslateOutcome.Failed(first.message)
                 }
                 var parsed = AiContract.parse((first as AiResult.Ok).value)
@@ -257,7 +260,7 @@ class TranslationEngine(
                     // Битый JSON — один повтор, потом откат на оригинал.
                     val second = ask(input.json + RETRY_HINT)
                     if (second is AiResult.Failure) {
-                        target.addUsage(spent, attempts, day)
+                        if (spent > 0) target.addUsage(spent, attempts, day)
                         writeReport(0, 1, spent, second.message)
                         return@withPermit TranslateOutcome.Failed(second.message)
                     }
@@ -265,14 +268,14 @@ class TranslationEngine(
                 }
                 val output = parsed
                 if (output == null) {
-                    target.addUsage(spent, attempts, day)
+                    if (spent > 0) target.addUsage(spent, attempts, day)
                     writeReport(0, 1, spent, "битый JSON")
                     return@withPermit TranslateOutcome.Failed("Модель вернула не JSON — показан оригинал")
                 }
 
                 val blocks = AiContract.render(input, output)
                 if (blocks.isEmpty()) {
-                    target.addUsage(spent, attempts, day)
+                    if (spent > 0) target.addUsage(spent, attempts, day)
                     writeReport(0, 1, spent, "пустой ответ")
                     return@withPermit TranslateOutcome.Failed("Модель вернула пустой текст — показан оригинал")
                 }
@@ -283,7 +286,7 @@ class TranslationEngine(
                 TranslateOutcome.Done(title, blocks, spent, cached = false, cleaned = s.cleanArticles)
             }
         } finally {
-            _active.value -= 1
+            _active.update { (it - 1).coerceAtLeast(0) }
         }
     }
 

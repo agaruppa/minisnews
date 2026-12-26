@@ -185,12 +185,13 @@ class AiClientTest {
     }
 
     @Test
-    fun geminiRequestShapeAndKeyInQuery() = runBlocking {
+    fun geminiRequestShapeAndKeyInHeader() = runBlocking {
         body = """{"candidates":[{"content":{"parts":[{"text":"перевод"}]}}]}"""
         val r = client.chat(cfg(kind = AiApiKind.GEMINI, model = "gemini-2.5-flash"), "sys", "usr")
         assertEquals("перевод", (r as AiResult.Ok).value)
         assertEquals("/v1beta/models/gemini-2.5-flash:generateContent", lastPath.get())
-        assertTrue("ключ в query: ${lastQuery.get()}", lastQuery.get().contains("key=test-key"))
+        assertEquals("ключ в заголовке x-goog-api-key", "test-key", lastHeaders.get()["x-goog-api-key"])
+        assertTrue("ключ не утекает в query: ${lastQuery.get()}", !lastQuery.get().contains("test-key"))
     }
 
     @Test

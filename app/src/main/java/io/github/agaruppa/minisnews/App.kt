@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -124,14 +125,15 @@ class App : Application() {
         themeRepository = ThemeRepository(this, settings, LauncherThemeReader(this), appScope)
         themeRepository.start()
 
-        // Перепланирование только при реальной смене настроек (distinctUntilChanged).
+        // Перепланирование только при реальной смене интервала или флага Wi-Fi.
         appScope.launch {
             settings.settings
+                .map { it.refreshIntervalMinutes to it.wifiOnly }
                 .distinctUntilChanged()
-                .collect { s ->
+                .collect { (intervalMinutes, wifiOnly) ->
                     // WorkManager может быть недоступен (например, в unit-тестах) —
                     // сбой планирования не должен ронять сборщик настроек.
-                    runCatching { RefreshWorker.schedule(this@App, s.refreshIntervalMinutes, s.wifiOnly) }
+                    runCatching { RefreshWorker.schedule(this@App, intervalMinutes, wifiOnly) }
                 }
         }
     }

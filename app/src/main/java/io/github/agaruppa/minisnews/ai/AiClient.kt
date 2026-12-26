@@ -64,10 +64,7 @@ class AiClient(
         if (cfg.baseUrl.isBlank() || cfg.apiKey.isBlank()) {
             return AiResult.Failure(AiStatus.NOT_CONFIGURED, AiStatuses.message(AiStatus.NOT_CONFIGURED))
         }
-        val url = buildString {
-            append(AiProviders.modelsUrl(cfg.kind, cfg.baseUrl) ?: return AiResult.Ok(emptyList()))
-            if (cfg.kind == AiApiKind.GEMINI) append("?key=").append(cfg.apiKey)
-        }
+        val url = AiProviders.modelsUrl(cfg.kind, cfg.baseUrl) ?: return AiResult.Ok(emptyList())
         val builder = Request.Builder().url(url).get().header("Accept", "application/json")
         when (cfg.kind) {
             AiApiKind.OPENAI -> builder.header("Authorization", "Bearer ${cfg.apiKey}")
@@ -75,7 +72,7 @@ class AiClient(
                 builder.header("x-api-key", cfg.apiKey)
                 builder.header("anthropic-version", ANTHROPIC_VERSION)
             }
-            AiApiKind.GEMINI -> Unit
+            AiApiKind.GEMINI -> builder.header("x-goog-api-key", cfg.apiKey)
         }
         val request = runCatching { builder.build() }.getOrNull()
             ?: return AiResult.Failure(AiStatus.UNREACHABLE, "Плохой адрес API")
@@ -141,10 +138,7 @@ class AiClient(
     // --- запросы ---------------------------------------------------------------
 
     private fun chatRequest(cfg: AiConfig, system: String, user: String): Request {
-        val url = buildString {
-            append(AiProviders.chatUrl(cfg.kind, cfg.baseUrl, cfg.model))
-            if (cfg.kind == AiApiKind.GEMINI) append("?key=").append(cfg.apiKey)
-        }
+        val url = AiProviders.chatUrl(cfg.kind, cfg.baseUrl, cfg.model)
         val body = when (cfg.kind) {
             AiApiKind.OPENAI -> JSONObject()
                 .put("model", cfg.model)
@@ -195,7 +189,7 @@ class AiClient(
                 builder.header("x-api-key", cfg.apiKey)
                 builder.header("anthropic-version", ANTHROPIC_VERSION)
             }
-            AiApiKind.GEMINI -> Unit
+            AiApiKind.GEMINI -> builder.header("x-goog-api-key", cfg.apiKey)
         }
         return builder.build()
     }

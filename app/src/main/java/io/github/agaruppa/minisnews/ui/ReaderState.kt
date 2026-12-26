@@ -186,14 +186,34 @@ class ReaderState(
                 repo.setRead(articleId, true)
                 _ui.update { it.copy(isRead = true) }
             }
+            // Автозагрузка полного текста идёт ДО автоперевода «при открытии»:
+            // иначе ИИ переведёт короткий сниппет из ленты, пока грузится полная статья.
+            val needFullText = !article.contentLoaded && !article.url.isNullOrBlank() && prefs.autoloadFullText
+            if (needFullText) {
+                loadFullTextSync()
+            }
             // «При открытии» — переводим сразу, если перевода ещё нет (5.6).
             if (!hasTranslation && prefs.translateWhen == TranslateWhen.ON_OPEN.id) {
                 translate()
             }
-            // Автозагрузка полного текста — только если включена в настройках (по умолчанию выкл).
-            if (!article.contentLoaded && !article.url.isNullOrBlank() && prefs.autoloadFullText) {
-                loadFullText()
+        }
+    }
+
+    /** Синхронный (suspend) шаг загрузки полного текста — для последовательного вызова в load(). */
+    private suspend fun loadFullTextSync() {
+        if (_ui.value.loadingFullText) return
+        _ui.update { it.copy(loadingFullText = true, fullTextError = null) }
+        when (val outcome = fullTextService.load(articleId)) {
+            is FullTextService.Outcome.Ok -> {
+                reloadBody()
+                _ui.update { it.copy(loadingFullText = false, fullTextError = null) }
             }
+
+            FullTextService.Outcome.NoUrl ->
+                _ui.update { it.copy(loadingFullText = false, fullTextError = "У статьи нет адреса") }
+
+            is FullTextService.Outcome.Failure ->
+                _ui.update { it.copy(loadingFullText = false, fullTextError = outcome.message) }
         }
     }
 

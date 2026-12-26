@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  */
 object HttpClient {
 
-    const val USER_AGENT = "MinisNews/0.1.0 (Android; +https://github.com/agaruppa/minisnews)"
+    const val USER_AGENT = "MinisNews/0.1.3 (Android; +https://github.com/agaruppa/minisnews)"
 
     /** Размер пула параллельных загрузок каналов (4.1). */
     const val MAX_PARALLEL = 8

@@ -83,7 +83,8 @@ class MainActivity : ComponentActivity() {
     private fun handleOpmlIntent(app: App, intent: Intent?) {
         val payload = OpmlImport.payloadOf(intent) ?: return
         setIntent(Intent(Intent.ACTION_MAIN))
-        lifecycleScope.launch {
+        // Запускаем в appScope, чтобы поворот экрана во время импорта не обрывал его.
+        app.appScope.launch {
             val text = withContext(Dispatchers.IO) { OpmlImport.read(app, payload) }
             val xml = text.getOrNull()
             if (xml == null) {

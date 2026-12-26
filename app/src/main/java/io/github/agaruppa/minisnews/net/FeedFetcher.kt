@@ -53,8 +53,10 @@ class FeedFetcher(private val client: OkHttpClient) {
                     response.code == 304 -> FetchResult.NotModified(newEtag, newLastModified)
                     response.isSuccessful -> {
                         val contentType = response.header("Content-Type")
+                        val bytes = PageFetcher.readBounded(response.body.byteStream(), MAX_FEED_BYTES)
+                            ?: return FetchResult.Failure("Лента слишком большая (> ${MAX_FEED_BYTES / (1024 * 1024)} МБ)")
                         FetchResult.Body(
-                            bytes = response.body.bytes(),
+                            bytes = bytes,
                             charset = FeedCharsets.charsetFromContentType(contentType),
                             etag = newEtag,
                             lastModified = newLastModified,
@@ -72,5 +74,10 @@ class FeedFetcher(private val client: OkHttpClient) {
         } catch (e: Exception) {
             FetchResult.Failure("Ошибка: ${e.message ?: e.javaClass.simpleName}")
         }
+    }
+
+    companion object {
+        /** Защита от OOM на аномально больших ответах лент. */
+        const val MAX_FEED_BYTES = 10 * 1024 * 1024
     }
 }
