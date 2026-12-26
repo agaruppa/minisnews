@@ -1,0 +1,33 @@
+Categories:
+  - Reading
+  - Internet
+License: GPL-3.0-only
+AuthorName: agaruppa
+AuthorEmail: agaruppa@users.noreply.github.com
+SourceCode: https://github.com/agaruppa/minisnews
+IssueTracker: https://github.com/agaruppa/minisnews/issues
+WebSite: https://agaruppa.github.io/fdroid/#minis-news
+AutoName: Minis News
+Summary: Magazine-style RSS/Atom reader with offline reading and built-in translation
+Description: |-
+    Minis News is a clean, Flipboard-inspired RSS and Atom reader designed in a
+    unified style with Minis Launcher and Minis Weather.
+
+    Features:
+    * Magazine, card, and compact layouts with customizable card corner radius
+    * True fullscreen reading mode with collapsible edge pill and gesture controls
+    * OPML import/export, feed & category management, swipe navigation
+    * Built-in parallel translation for headlines and full articles
+    * Mark-as-read on scroll, starred items, and Material You monochrome icon
+RepoType: git
+Repo: https://github.com/agaruppa/minisnews.git
+Binaries: https://github.com/agaruppa/minisnews/releases/download/v%v/minisnews-%v.apk
+AllowedAPKSigningKeys: 4a7499851ece31d2bc64437e8e367e347ca066a4a1326567d00cf463948caf06
+Builds:
+  - versionName: 0.1.4
+    versionCode: 5
+    commit: acb006cf68b3d1aa3e1836c9d3f1f1e1177c6d24
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+CurrentVersion: 0.1.4
+CurrentVersionCode: 5
