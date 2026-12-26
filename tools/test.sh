@@ -4,24 +4,23 @@
 # Запуск: из корня репозитория, без аргументов:   sh tools/test.sh
 #
 # Что делает:
-#   1) на Mac (uname = Darwin) — гоняет тесты в текущем каталоге;
-#   2) на любой другой машине (Linux / debian-home / песочница) — синхронизирует
-#      рабочее дерево в ~/projects/minisnews на Mac (rsync + ssh-алиас mac)
-#      и запускает этот же скрипт там по ssh; вывод и код возврата — с Mac;
+#   1) на Mac (uname = Darwin) — гоняет тесты в текущем каталоге репозитория;
+#   2) на любой другой машине (Linux / debian-home / песочница) — тесты не
+#      запускает: печатает, где их гонять (Mac, ~/dev/minis/minisnews), и
+#      выходит с кодом 2. Синхронизация — только через git (clone/pull), не rsync;
 #   3) считает итоги по XML-отчётам app/build/test-results/testDebugUnitTest/*.xml
 #      и по tools/known-failures.txt (известные падения переходят из fail в xfail).
 #
 # Коды возврата:
 #   0 — падений нет (fail=0, с учётом known-failures);
 #   1 — есть падения;
-#   2 — инфраструктурная ошибка (нет ssh/каталога/gradle/JDK, сборка не дошла до тестов);
+#   2 — инфраструктурная ошибка (не Mac / нет gradle/JDK, сборка не дошла до тестов);
 #   3 — тестов нет (total=0).
 #
 # Последняя строка вывода — сводка:
 #   TESTS project=minisnews host=mac ok=74 fail=0 xfail=0 skip=0 total=74 rc=0 dur=41s version=0.1.0 apk=sha256:...
 #
 # Необязательные переменные окружения:
-#   MINISNEWS_REMOTE  ssh-алиас машины, где реально идут тесты (по умолчанию host из build-kit.conf)
 #   JAVA_HOME, ANDROID_HOME  JDK 21 и Android SDK (по умолчанию ~/tools/jdk-21/Contents/Home и ~/tools/android-sdk)
 
 set -u
@@ -49,7 +48,6 @@ conf_get() {
 # чтобы итоговая строка и в аварийной ветке была с настоящими project/host.
 NAME=$(conf_get name minisnews)
 REMOTE=$(conf_get host mac)
-[ -n "${MINISNEWS_REMOTE:-}" ] && REMOTE="$MINISNEWS_REMOTE"
 
 if [ -z "${ROOT:-}" ] || [ ! -f "$ROOT/gradlew" ]; then
   echo "не найден корень репозитория (нет gradlew рядом с tools/test.sh)"
@@ -59,7 +57,6 @@ if [ -z "${ROOT:-}" ] || [ ! -f "$ROOT/gradlew" ]; then
 fi
 cd "$ROOT" || exit 2
 
-WORKDIR=$(conf_get workdir '~/projects/minisnews')
 ARTIFACT=$(conf_get artifact app/build/outputs/apk/debug/app-debug.apk)
 
 RES_DIR="app/build/test-results/testDebugUnitTest"
@@ -245,51 +242,12 @@ run_local() {
   summary "$RC" "$OK" "$FAIL" "$XFAIL" "$SKIPS" "$TOTAL" "$APK_SHA"
 }
 
-run_remote() {
-  HOST_TAG="$REMOTE"
-  if ! command -v ssh >/dev/null 2>&1; then
-    echo "инфраструктура: нет ssh"
-    summary 2 0 0 0 0 0 "-"
-  fi
-  if ! command -v rsync >/dev/null 2>&1; then
-    echo "инфраструктура: нет rsync"
-    summary 2 0 0 0 0 0 "-"
-  fi
-
-  echo "== синхронизация $ROOT → $REMOTE:$WORKDIR"
-  # --delete: рабочее дерево на Mac — копия репозитория; build/, .gradle/, .kotlin/,
-  # local.properties, artifacts/, logs/, .git/, secrets.properties исключены и не удаляются.
-  rsync -a --delete \
-    --exclude 'build/' \
-    --exclude '.gradle/' \
-    --exclude '.kotlin/' \
-    --exclude 'local.properties' \
-    --exclude 'secrets.properties' \
-    --exclude 'artifacts/' \
-    --exclude 'logs/' \
-    --exclude '.git/' \
-    -e ssh ./ "$REMOTE:$WORKDIR/"
-  RRC=$?
-  if [ "$RRC" -ne 0 ]; then
-    echo "инфраструктура: rsync не прошёл (rc=$RRC)"
-    summary 2 0 0 0 0 0 "-"
-  fi
-
-  echo "== тесты на $REMOTE:$WORKDIR"
-  ssh "$REMOTE" "cd $WORKDIR && sh tools/test.sh"
-  SRC=$?
-  case "$SRC" in
-    0|1|2|3) exit "$SRC" ;;
-    *)
-      echo "инфраструктура: ssh $REMOTE не выполнил тесты (rc=$SRC)"
-      summary 2 0 0 0 0 0 "-"
-      ;;
-  esac
-}
-
 UNAME_S=$(uname -s 2>/dev/null || echo unknown)
 if [ "$UNAME_S" = "Darwin" ]; then
   run_local
 else
-  run_remote
+  echo "Minis News: тесты (JVM + Robolectric) запускаются только на Mac:"
+  echo "  ssh mac 'cd ~/dev/minis/minisnews && git pull --ff-only && sh tools/test.sh'"
+  echo "на этой машине ($UNAME_S) tools/test.sh тесты не запускает; синхронизация — только через git."
+  summary 2 0 0 0 0 0 "-"
 fi

@@ -9,12 +9,13 @@
 
 | Что | Где |
 |---|---|
-| Исходники (git, ветка `main`) | `debian-home:/home/minis/dev/minisnews` |
-| Сборка и тесты | Mac mini, `~/projects/minisnews` (`JAVA_HOME=~/tools/jdk-21/Contents/Home`) |
+| Исходники (git, ветка `main`) | Mac mini, `~/dev/minis/minisnews` — рабочая копия для правок и тестов |
+| Зеркало на VM (сборка/релизы) | `debian-home:/home/minis/dev/minisnews` |
+| Сборка и тесты | Mac mini, `~/dev/minis/minisnews` (`JAVA_HOME=~/tools/jdk-21/Contents/Home`) |
 | ТЗ владельца (снимок) | [`docs/PROJECT.md`](docs/PROJECT.md) |
 
-Коммиты — только в `debian-home:/home/minis/dev/minisnews`, рабочее дерево там же. На Mac дерево
-раскладывает `tools/test.sh` (rsync) — это копия, а не место для правок.
+Синхронизация — только через git (`git pull --ff-only` / `git push`); rsync и копирование деревьев
+между машинами не используются.
 
 ## Как собрать и проверить
 
@@ -28,14 +29,14 @@ sh tools/test.sh                 # все тесты проекта, контр�
 `tools/test.sh` — единая точка запуска (из корня, без аргументов):
 
 - на Mac (`uname = Darwin`) гоняет `./gradlew :app:testDebugUnitTest --rerun-tasks` в текущем каталоге;
-- с другой машины синхронизирует дерево в `~/projects/minisnews` на Mac и запускает тесты там по ssh;
-  нужен ssh-алиас `mac` или переменная `MINISNEWS_REMOTE=minis@100.118.8.101`;
+- на Linux (debian-home / песочница) тесты не запускает: печатает подсказку
+  `ssh mac 'cd ~/dev/minis/minisnews && git pull --ff-only && sh tools/test.sh'` и выходит с кодом 2;
 - коды возврата: `0` — падений нет, `1` — есть падения, `2` — инфраструктурная ошибка,
   `3` — тестов нет;
 - последняя строка — сводка вида
   `TESTS project=minisnews host=mac ok=295 fail=0 xfail=0 skip=0 total=295 rc=0 dur=…s version=0.1.1 apk=sha256:…`.
 
-Контракт с системой тестирования: `tools/test.sh`, `build-kit.conf` (`name`, `host`, `workdir`,
+Контракт с системой тестирования: `tools/test.sh`, `build-kit.conf` (`name`, `host`,
 `compile_cmd`, `test_cmd`, `artifact`, `version_source`), `tools/known-failures.txt` (известные
 падения — по строке `Класс.тест` или `Класс`; упавший известный тест считается `xfail`, а не `fail`).
 
