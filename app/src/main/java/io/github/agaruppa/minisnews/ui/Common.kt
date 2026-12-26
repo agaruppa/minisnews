@@ -1,5 +1,6 @@
 package io.github.agaruppa.minisnews.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -7,16 +8,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
+import java.net.URI
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 
 /** Дата журнала (20261225) → «Сегодня», «Вчера» или «25 декабря 2026». */
 fun dayLabel(day: Int, today: Int = todayLocalDay()): String {
@@ -186,4 +198,159 @@ fun ArticleRow(
             ArticleStarButton(starred = card.isStarred, onClick = onToggleStar)
         }
     }
+}
+
+/** Короткая подпись источника капсом для журнальной сетки: домен (без www.) или название канала. */
+fun sourceHostLabel(feedTitle: String?, feedUrl: String, articleUrl: String? = null): String {
+    val host = extractHost(feedUrl) ?: articleUrl?.let(::extractHost)
+    val raw = host ?: feedTitle?.takeIf { it.isNotBlank() } ?: feedUrl
+    return raw.uppercase(Locale.ROOT)
+}
+
+private fun extractHost(raw: String): String? = runCatching {
+    val h = URI(raw.trim()).host?.takeIf { it.isNotBlank() } ?: return null
+    h.removePrefix("www.").removePrefix("m.")
+}.getOrNull()
+
+private fun displayTitle(card: ArticleCard, showTranslated: Boolean): String =
+    (if (showTranslated) card.translatedTitle?.takeIf { it.isNotBlank() } else null)
+        ?: card.title?.takeIf { it.isNotBlank() }
+        ?: "(без заголовка)"
+
+/** Главная hero-карточка журнальной сетки с контекстным меню по долгому нажатию. */
+@Composable
+fun ArticleHero(
+    card: ArticleCard,
+    onClick: () -> Unit,
+    onToggleRead: () -> Unit,
+    onToggleStar: () -> Unit,
+    onOpenInBrowser: () -> Unit,
+    onShare: () -> Unit,
+    showTranslated: Boolean = false,
+    cardSize: String = CardSizes.MEDIUM,
+    shortenTitles: Boolean = false,
+    showImage: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val height = when (cardSize) {
+        CardSizes.SMALL -> Dimensions.HeroHeightSmall
+        CardSizes.LARGE -> Dimensions.HeroHeightLarge
+        else -> Dimensions.HeroHeightMedium
+    }
+    Box(modifier = modifier) {
+        HeroMagazineCard(
+            title = displayTitle(card, showTranslated),
+            sourceLabel = sourceHostLabel(card.feedTitle, card.feedUrl, card.url),
+            timeText = timeLabel(card.publishedAt),
+            imageUrl = if (showImage) card.imageUrl else null,
+            summary = card.summary,
+            unread = !card.isRead,
+            starred = card.isStarred,
+            height = height,
+            maxTitleLines = if (shortenTitles) 2 else 3,
+            onClick = onClick,
+            onLongClick = { menu = true },
+        )
+        ArticleQuickMenu(
+            expanded = menu,
+            card = card,
+            onDismiss = { menu = false },
+            onToggleRead = onToggleRead,
+            onToggleStar = onToggleStar,
+            onOpenInBrowser = onOpenInBrowser,
+            onShare = onShare,
+        )
+    }
+}
+
+/** Плитка двухколоночной журнальной сетки с контекстным меню по долгому нажатию. */
+@Composable
+fun ArticleGridTile(
+    card: ArticleCard,
+    onClick: () -> Unit,
+    onToggleRead: () -> Unit,
+    onToggleStar: () -> Unit,
+    onOpenInBrowser: () -> Unit,
+    onShare: () -> Unit,
+    showTranslated: Boolean = false,
+    shortenTitles: Boolean = false,
+    showImage: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        GridMagazineTile(
+            title = displayTitle(card, showTranslated),
+            sourceLabel = sourceHostLabel(card.feedTitle, card.feedUrl, card.url),
+            timeText = timeLabel(card.publishedAt),
+            imageUrl = if (showImage) card.imageUrl else null,
+            summary = card.summary,
+            unread = !card.isRead,
+            starred = card.isStarred,
+            maxTitleLines = if (shortenTitles) 2 else 4,
+            onClick = onClick,
+            onLongClick = { menu = true },
+        )
+        ArticleQuickMenu(
+            expanded = menu,
+            card = card,
+            onDismiss = { menu = false },
+            onToggleRead = onToggleRead,
+            onToggleStar = onToggleStar,
+            onOpenInBrowser = onOpenInBrowser,
+            onShare = onShare,
+        )
+    }
+}
+
+@Composable
+private fun ArticleQuickMenu(
+    expanded: Boolean,
+    card: ArticleCard,
+    onDismiss: () -> Unit,
+    onToggleRead: () -> Unit,
+    onToggleStar: () -> Unit,
+    onOpenInBrowser: () -> Unit,
+    onShare: () -> Unit,
+) {
+    if (!expanded) return
+    val actions = buildList {
+        add(
+            SheetAction(
+                title = if (card.isRead) "Отметить непрочитанной" else "Отметить прочитанной",
+                icon = Icons.Default.CheckCircle,
+                onClick = onToggleRead,
+            )
+        )
+        add(
+            SheetAction(
+                title = if (card.isStarred) "Убрать звезду" else "Добавить звезду",
+                icon = Icons.Default.Star,
+                onClick = onToggleStar,
+            )
+        )
+        if (!card.url.isNullOrBlank()) {
+            add(
+                SheetAction(
+                    title = "Открыть в браузере",
+                    icon = Icons.AutoMirrored.Filled.ArrowForward,
+                    onClick = onOpenInBrowser,
+                )
+            )
+        }
+        add(
+            SheetAction(
+                title = "Поделиться",
+                icon = Icons.Default.Share,
+                onClick = onShare,
+            )
+        )
+    }
+    MinisActionSheet(
+        title = card.title?.takeIf { it.isNotBlank() } ?: "Статья",
+        subtitle = sourceHostLabel(card.feedTitle, card.feedUrl, card.url) + " · " + timeLabel(card.publishedAt),
+        actions = actions,
+        onDismiss = onDismiss,
+    )
 }

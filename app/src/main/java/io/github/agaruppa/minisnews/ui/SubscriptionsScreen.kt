@@ -14,19 +14,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -69,7 +73,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SubscriptionsScreen(app: App) {
+fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
     val state = remember {
         SubscriptionsState(
             repo = app.feedRepository,
@@ -101,6 +105,9 @@ fun SubscriptionsScreen(app: App) {
     var deleteFolder by remember { mutableStateOf<FolderEntity?>(null) }
     var quotaFeed by remember { mutableStateOf<FeedEntity?>(null) }
     var showImportOpml by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var sheetFolder by remember { mutableStateOf<FolderEntity?>(null) }
+    var sheetFeed by remember { mutableStateOf<FeedEntity?>(null) }
 
     val openOpml = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -132,27 +139,111 @@ fun SubscriptionsScreen(app: App) {
         }
     }
 
-    // Импорт OPML: файл через системный пикер или текст из буфера обмена (файл можно
-    // открыть и из файлового менеджера — «Открыть с помощью» → Minis News, см. MainActivity).
+    // Импорт OPML — современная нижняя шторка: файл или буфер обмена.
     if (showImportOpml) {
-        AlertDialog(
-            onDismissRequest = { showImportOpml = false },
-            title = { Text("Импорт подписок") },
-            text = { Text("Файл .opml или .xml — или текст списка из буфера обмена.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showImportOpml = false
-                    openOpml.launch("*/*")
-                }) { Text("Выбрать файл") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showImportOpml = false
-                    val text = OpmlImport.readClipboard(context)
-                    if (text.isNullOrBlank()) state.say(ImportMessages.noClipboard())
-                    else state.importOpml(text)
-                }) { Text("Вставить из буфера") }
-            },
+        MinisActionSheet(
+            title = "Импорт подписок",
+            subtitle = "Файл .opml / .xml или список из буфера обмена",
+            onDismiss = { showImportOpml = false },
+            actions = listOf(
+                SheetAction(
+                    title = "Выбрать файл .opml / .xml",
+                    subtitle = "Открыть из «Загрузок» или облака",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = { openOpml.launch("*/*") },
+                ),
+                SheetAction(
+                    title = "Вставить из буфера обмена",
+                    subtitle = "Скопированный XML-текст подписок",
+                    icon = Icons.Default.Add,
+                    onClick = {
+                        val text = OpmlImport.readClipboard(context)
+                        if (text.isNullOrBlank()) state.say(ImportMessages.noClipboard())
+                        else state.importOpml(text)
+                    },
+                ),
+            ),
+        )
+    }
+    if (showMoreMenu) {
+        MinisActionSheet(
+            title = "Подписки",
+            onDismiss = { showMoreMenu = false },
+            actions = listOf(
+                SheetAction(
+                    title = "Импорт OPML",
+                    subtitle = "Загрузить каналы из файла или буфера",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = { showImportOpml = true },
+                ),
+                SheetAction(
+                    title = "Экспорт OPML",
+                    subtitle = "Сохранить резервную копию всех подписок",
+                    icon = Icons.Default.Share,
+                    enabled = feeds.isNotEmpty(),
+                    onClick = { saveOpml.launch("minisnews.opml") },
+                ),
+            ),
+        )
+    }
+    sheetFolder?.let { folder ->
+        MinisActionSheet(
+            title = folder.name,
+            subtitle = "Действия с папкой",
+            onDismiss = { sheetFolder = null },
+            actions = listOf(
+                SheetAction(
+                    title = "Обновить папку",
+                    icon = Icons.Default.Refresh,
+                    onClick = { state.refreshFolder(folder) },
+                ),
+                SheetAction(
+                    title = "Переименовать",
+                    icon = Icons.Default.Edit,
+                    onClick = { renameFolder = folder },
+                ),
+                SheetAction(
+                    title = "Удалить папку",
+                    icon = Icons.Default.Delete,
+                    destructive = true,
+                    onClick = { deleteFolder = folder },
+                ),
+            ),
+        )
+    }
+    sheetFeed?.let { feed ->
+        MinisActionSheet(
+            title = feed.title?.takeIf { it.isNotBlank() } ?: feed.url,
+            subtitle = feed.url,
+            onDismiss = { sheetFeed = null },
+            actions = listOf(
+                SheetAction(
+                    title = "Обновить канал",
+                    icon = Icons.Default.Refresh,
+                    onClick = { state.refreshFeed(feed) },
+                ),
+                SheetAction(
+                    title = "Перенести в папку",
+                    icon = Icons.AutoMirrored.Filled.ArrowForward,
+                    onClick = { moveFeed = feed },
+                ),
+                SheetAction(
+                    title = "Квота в день…",
+                    icon = Icons.Default.Settings,
+                    onClick = { quotaFeed = feed },
+                ),
+                SheetAction(
+                    title = "Переименовать",
+                    icon = Icons.Default.Edit,
+                    onClick = { renameFeed = feed },
+                ),
+                SheetAction(
+                    title = "Удалить канал",
+                    icon = Icons.Default.Delete,
+                    destructive = true,
+                    onClick = { deleteFeed = feed },
+                ),
+            ),
         )
     }
 
@@ -186,8 +277,9 @@ fun SubscriptionsScreen(app: App) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            MinisRootTopAppBar(
+            MinisTopAppBar(
                 title = "Подписки",
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = { showAddFolder = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Новая папка")
@@ -195,28 +287,8 @@ fun SubscriptionsScreen(app: App) {
                     IconButton(onClick = { state.refreshAll() }, enabled = !refresh.running) {
                         Icon(Icons.Default.Refresh, contentDescription = "Обновить все")
                     }
-                    var menu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { menu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
-                        }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Импорт OPML") },
-                                onClick = {
-                                    menu = false
-                                    showImportOpml = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Экспорт OPML") },
-                                enabled = feeds.isNotEmpty(),
-                                onClick = {
-                                    menu = false
-                                    saveOpml.launch("minisnews.opml")
-                                },
-                            )
-                        }
+                    IconButton(onClick = { showMoreMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
                     }
                 },
             )
@@ -226,10 +298,11 @@ fun SubscriptionsScreen(app: App) {
                 onClick = { showAddFeed = true },
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = { Text("Канал") },
+                modifier = Modifier.navigationBarsPadding(),
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding).navigationBarsPadding()) {
             RefreshStrip(
                 running = refresh.running,
                 done = refresh.done,
@@ -299,11 +372,8 @@ fun SubscriptionsScreen(app: App) {
                                     feed = feed,
                                     unread = unread[feed.id] ?: 0,
                                     today = today[feed.id] ?: 0,
-                                    onRename = { renameFeed = feed },
-                                    onMove = { moveFeed = feed },
-                                    onQuota = { quotaFeed = feed },
                                     onRefresh = { state.refreshFeed(feed) },
-                                    onDelete = { deleteFeed = feed },
+                                    onMenu = { sheetFeed = feed },
                                 )
                             }
                         }
@@ -327,34 +397,8 @@ fun SubscriptionsScreen(app: App) {
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    var folderMenu by remember { mutableStateOf(false) }
-                                    Box {
-                                        IconButton(onClick = { folderMenu = true }) {
-                                            Icon(Icons.Default.MoreVert, contentDescription = "Действия с папкой")
-                                        }
-                                        DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
-                                            DropdownMenuItem(
-                                                text = { Text("Переименовать") },
-                                                onClick = {
-                                                    folderMenu = false
-                                                    renameFolder = folder
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Обновить папку") },
-                                                onClick = {
-                                                    folderMenu = false
-                                                    state.refreshFolder(folder)
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Удалить") },
-                                                onClick = {
-                                                    folderMenu = false
-                                                    deleteFolder = folder
-                                                },
-                                            )
-                                        }
+                                    IconButton(onClick = { sheetFolder = folder }) {
+                                        Icon(Icons.Default.MoreVert, contentDescription = "Действия с папкой")
                                     }
                                 }
                             }
@@ -364,11 +408,8 @@ fun SubscriptionsScreen(app: App) {
                                     feed = feed,
                                     unread = unread[feed.id] ?: 0,
                                     today = today[feed.id] ?: 0,
-                                    onRename = { renameFeed = feed },
-                                    onMove = { moveFeed = feed },
-                                    onQuota = { quotaFeed = feed },
                                     onRefresh = { state.refreshFeed(feed) },
-                                    onDelete = { deleteFeed = feed },
+                                    onMenu = { sheetFeed = feed },
                                 )
                             }
                         }
@@ -450,25 +491,15 @@ fun SubscriptionsScreen(app: App) {
         )
     }
     moveFeed?.let { feed ->
-        AlertDialog(
-            onDismissRequest = { moveFeed = null },
-            title = { Text("Перенести в папку") },
-            text = {
-                Column {
-                    FolderChoice(label = "Без папки", selected = feed.folderId == null) {
-                        moveFeed = null
-                        state.moveFeed(feed, null)
-                    }
-                    for (folder in folders) {
-                        FolderChoice(label = folder.name, selected = feed.folderId == folder.id) {
-                            moveFeed = null
-                            state.moveFeed(feed, folder.id)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { moveFeed = null }) { Text("Закрыть") }
+        val options = listOf("Без папки" to (feed.folderId == null)) +
+            folders.map { it.name to (feed.folderId == it.id) }
+        MinisChoiceSheet(
+            title = "Перенести в папку",
+            options = options,
+            onDismiss = { moveFeed = null },
+            onSelect = { idx ->
+                val targetId = if (idx == 0) null else folders.getOrNull(idx - 1)?.id
+                state.moveFeed(feed, targetId)
             },
         )
     }
@@ -507,35 +538,15 @@ fun SubscriptionsScreen(app: App) {
 }
 
 @Composable
-private fun FolderChoice(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        text = if (selected) "• $label" else "   $label",
-        style = MaterialTheme.typography.bodyLarge,
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = Dimensions.CardPadding),
-    )
-}
-
-@Composable
 private fun FeedRow(
     feed: FeedEntity,
     unread: Int,
     today: Int,
-    onRename: () -> Unit,
-    onMove: () -> Unit,
-    onQuota: () -> Unit,
     onRefresh: () -> Unit,
-    onDelete: () -> Unit,
+    onMenu: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
-    // Карточка канала (этап 3): shapes.medium, surfaceContainerHigh для непрочитанных
-    // и surfaceContainerLow для прочитанных, зазор 8 dp (по 4 dp сверху и снизу).
-    // Разделителей между строками нет — границу держит цвет контейнера.
     Surface(
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = if (unread > 0) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
@@ -545,6 +556,7 @@ private fun FeedRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clickable(onClick = onMenu)
                 .padding(Dimensions.CardPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -575,7 +587,6 @@ private fun FeedRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // Ошибка обновления канала: значок, текст и «Повторить» — а не строка текста.
                 if (!feed.error.isNullOrBlank()) {
                     Spacer(Modifier.height(Dimensions.GapHalf))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -598,48 +609,8 @@ private fun FeedRow(
                     TextButton(onClick = onRefresh) { Text("Повторить") }
                 }
             }
-            // Якорь: DropdownMenu в Row без Box встаёт не к своей кнопке (замечание приёмки).
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Действия")
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Обновить канал") },
-                        onClick = {
-                            menu = false
-                            onRefresh()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Квота в день…") },
-                        onClick = {
-                            menu = false
-                            onQuota()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Переименовать") },
-                        onClick = {
-                            menu = false
-                            onRename()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Перенести в папку") },
-                        onClick = {
-                            menu = false
-                            onMove()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Удалить") },
-                        onClick = {
-                            menu = false
-                            onDelete()
-                        },
-                    )
-                }
+            IconButton(onClick = onMenu) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Действия")
             }
         }
     }

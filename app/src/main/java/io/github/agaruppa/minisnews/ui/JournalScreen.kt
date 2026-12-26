@@ -2,40 +2,50 @@ package io.github.agaruppa.minisnews.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Done
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -46,7 +56,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.FeedRepository
@@ -55,7 +68,7 @@ import io.github.agaruppa.minisnews.refresh.RefreshScope
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.launch
 
-/** Строка списка журнала: заголовок дня или карточка статьи. */
+/** Строка классического списка (раскладки «Карточки» и «Компактный»). */
 private sealed interface JournalRow {
     val key: String
 
@@ -63,7 +76,6 @@ private sealed interface JournalRow {
         override val key: String get() = "day-$day"
     }
 
-    /** Заголовок канала при сортировке «по каналу» (5.2). */
     data class Feed(val feedId: Long, val title: String) : JournalRow {
         override val key: String get() = "feed-$feedId"
     }
@@ -73,13 +85,27 @@ private sealed interface JournalRow {
     }
 }
 
+/** Элемент журнальной сетки: hero-карточка, пара плиток в 2 колонки или заголовок канала. */
+private sealed interface MagazineRow {
+    val key: String
+
+    data class FeedHeader(val feedId: Long, val title: String) : MagazineRow {
+        override val key: String get() = "mfeed-$feedId"
+    }
+
+    data class Hero(val card: ArticleCard) : MagazineRow {
+        override val key: String get() = "hero-${card.id}"
+    }
+
+    data class Pair(val left: ArticleCard, val right: ArticleCard?) : MagazineRow {
+        override val key: String get() = "pair-${left.id}-${right?.id ?: 0L}"
+    }
+}
+
 /**
- * Лента-журнал (3.1): группировка по дням, карточки статей, фильтр «Все / Непрочитанные /
- * Звёзды», выбор папки/канала, LIMIT + подгрузка старых при прокрутке, полоса обновления.
- *
- * Корень вкладки «Журнал»: крупная шапка с «Прочитать всё» и «Обновить», поиск и подписки
- * ушли в нижнюю навигацию ([MinisTab]). [listState] поднят в [AppNav] — позиция списка
- * переживает переходы на другие вкладки и в статью.
+ * Главный экран журнала: тёмная журнальная сетка (hero-карточка + 2 колонки),
+ * минимальная шапка без разделителей, боковая шторка источников и парящая нижняя капсула
+ * переключения фильтров и перехода в подписки.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,8 +114,9 @@ fun JournalScreen(
     state: JournalState,
     onOpenArticle: (Long) -> Unit,
     listState: LazyListState = rememberLazyListState(),
-    /** Переход в «Подписки» из пустого журнала (кнопка «Добавить канал»). */
+    onOpenSearch: () -> Unit = {},
     onOpenSubscriptions: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val articles by state.articles.collectAsStateWithLifecycle()
     val query by state.query.collectAsStateWithLifecycle()
@@ -100,18 +127,14 @@ fun JournalScreen(
     val refresh by state.refresh.collectAsStateWithLifecycle()
     val titlesOn by state.translateTitles.collectAsStateWithLifecycle()
     val targetLang by state.translateLang.collectAsStateWithLifecycle()
-    // Настройки списка статей (5.2).
     val ui by state.uiSettings.collectAsStateWithLifecycle()
-    // Сброс фильтра при удалении выбранного канала/папки: собирается, пока экран в композиции.
     state.selectionGuard.collectAsStateWithLifecycle()
-    var scopeMenu by remember { mutableStateOf(false) }
-    var refreshMenu by remember { mutableStateOf(false) }
+
     val context = LocalContext.current
-    // Снэкбар один на приложение — состояние из AppNav (этап 3).
     val snackbar = LocalSnackbarHostState.current
     val coroutines = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
 
-    /** «Открыть в браузере» свайпом строки (этап 6a). */
     fun openInBrowser(card: ArticleCard) {
         val url = card.url
         if (url.isNullOrBlank()) {
@@ -125,7 +148,6 @@ fun JournalScreen(
         }
     }
 
-    /** «Поделиться» свайпом строки: стандартный ACTION_SEND с заголовком и ссылкой. */
     fun shareCard(card: ArticleCard) {
         val title = card.title.orEmpty()
         val text = listOf(title, card.url.orEmpty()).filter { it.isNotBlank() }.joinToString("\n")
@@ -142,7 +164,6 @@ fun JournalScreen(
         }
     }
 
-    /** Действие свайпа по строке (настройки `list_swipe_start` / `list_swipe_end`). */
     fun onRowSwipe(card: ArticleCard, action: RowSwipeAction) {
         when (action) {
             RowSwipeAction.DISABLED -> Unit
@@ -153,7 +174,6 @@ fun JournalScreen(
         }
     }
 
-    /** Свайп вверх у конца списка (настройка `list_swipe_bottom`). */
     fun onListBottomSwipe() {
         when (Gestures.listBottomAction(ui.listSwipeBottom)) {
             ListBottomAction.DISABLED -> Unit
@@ -170,8 +190,6 @@ fun JournalScreen(
 
     LaunchedEffect(Unit) { state.refreshOnOpen() }
 
-    // Ошибка обновления: прогон закончился с отказами (RefreshState.failures) — снекбар
-    // с «Повторить», повтор обновляет всю ленту. Молча ошибку не теряем.
     var wasRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(refresh.running, refresh.failures) {
         if (wasRefreshing && !refresh.running && refresh.failures > 0) {
@@ -187,13 +205,55 @@ fun JournalScreen(
     }
 
     val byFeed = ui.listSort == FeedRepository.SORT_FEED
-    val rows: List<JournalRow> = remember(articles, byFeed) {
+    val isMagazine = ui.listLayout == ListLayouts.JOURNAL
+
+    val magazineRows: List<MagazineRow> = remember(articles, byFeed, isMagazine) {
+        if (!isMagazine || articles.isEmpty()) return@remember emptyList()
+        val out = ArrayList<MagazineRow>(articles.size / 2 + 4)
+        if (byFeed) {
+            var idx = 0
+            while (idx < articles.size) {
+                val feedId = articles[idx].feedId
+                val title = articles[idx].feedTitle?.takeIf { it.isNotBlank() } ?: articles[idx].feedUrl
+                out.add(MagazineRow.FeedHeader(feedId, title))
+                val group = ArrayList<ArticleCard>()
+                while (idx < articles.size && articles[idx].feedId == feedId) {
+                    group.add(articles[idx])
+                    idx++
+                }
+                for (i in group.indices step 2) {
+                    out.add(MagazineRow.Pair(group[i], group.getOrNull(i + 1)))
+                }
+            }
+        } else {
+            // Ритм Flipboard: первая статья — крупная hero-обложка, дальше 3 пары по 2 колонки,
+            // затем очередная статья с обложкой снова становится полноширинной hero-карточкой.
+            var i = 0
+            var pairsSinceHero = 0
+            while (i < articles.size) {
+                val card = articles[i]
+                val makeHero = i == 0 || (pairsSinceHero >= 3 && !card.imageUrl.isNullOrBlank())
+                if (makeHero) {
+                    out.add(MagazineRow.Hero(card))
+                    pairsSinceHero = 0
+                    i++
+                } else {
+                    out.add(MagazineRow.Pair(card, articles.getOrNull(i + 1)))
+                    pairsSinceHero++
+                    i += 2
+                }
+            }
+        }
+        out
+    }
+
+    val classicRows: List<JournalRow> = remember(articles, byFeed, isMagazine) {
+        if (isMagazine || articles.isEmpty()) return@remember emptyList()
         val out = ArrayList<JournalRow>(articles.size + 8)
         var lastDay = Int.MIN_VALUE
         var lastFeed = Long.MIN_VALUE
         for (card in articles) {
             if (byFeed) {
-                // «По каналу»: вместо дней — заголовки каналов.
                 if (card.feedId != lastFeed) {
                     out.add(JournalRow.Feed(card.feedId, card.feedTitle?.takeIf { it.isNotBlank() } ?: card.feedUrl))
                     lastFeed = card.feedId
@@ -207,8 +267,6 @@ fun JournalScreen(
         out
     }
 
-    // Догрузка старых только когда список реально длиннее экрана и прокручен к концу:
-    // короткий список (всё влезло на экран) limit не растит.
     val nearEnd by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -218,214 +276,462 @@ fun JournalScreen(
             total > 0 && visible.size < total && last >= total - 4
         }
     }
-    LaunchedEffect(nearEnd, rows.size) {
-        // Догружать есть смысл, только если предыдущая страница пришла целиком.
-        if (nearEnd && rows.isNotEmpty() && articles.size >= query.limit) state.loadMore()
+    LaunchedEffect(nearEnd, articles.size) {
+        if (nearEnd && articles.isNotEmpty() && articles.size >= query.limit) state.loadMore()
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            MinisRootTopAppBar(
-                title = "Лента",
-                badgeCount = if (ui.unreadBadgePanel) unreadTotal else 0,
-                actions = {
-                    IconButton(onClick = { state.markAllRead() }) {
-                        Icon(Icons.Default.Done, contentDescription = "Прочитать всё")
-                    }
-                    Box {
-                        IconButton(onClick = { refreshMenu = true }, enabled = !refresh.running) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Обновить")
-                        }
-                        DropdownMenu(expanded = refreshMenu, onDismissRequest = { refreshMenu = false }) {
-                            val folderName = query.folderId?.let { id -> folders.firstOrNull { it.id == id }?.name }
-                            val feedName = query.feedId?.let { id ->
-                                feeds.firstOrNull { it.id == id }
-                                    ?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.url }
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Обновить всё") },
-                                onClick = {
-                                    refreshMenu = false
-                                    state.refreshScope(RefreshScope.All)
-                                },
-                            )
-                            if (folderName != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Обновить папку «$folderName»") },
-                                    onClick = {
-                                        refreshMenu = false
-                                        state.refreshScope(state.currentScope())
-                                    },
-                                )
-                            }
-                            if (feedName != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Обновить канал «$feedName»") },
-                                    onClick = {
-                                        refreshMenu = false
-                                        state.refreshScope(state.currentScope())
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            // Полоса обновления: тонкий индикатор + счётчик «N из M» (при «Уменьшить
-            // анимацию» — только счётчик).
-            RefreshStrip(
-                running = refresh.running,
-                done = refresh.done,
-                total = refresh.total,
-                newArticles = refresh.newArticles,
-                reduceMotion = ui.reduceMotion,
-            )
-            // фильтр «Все / Непрочитанные / Звёзды»
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-                horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (f in JournalFilter.entries) {
-                    FilterChip(
-                        selected = query.filter == f,
-                        onClick = { state.setFilter(f) },
-                        label = { Text(f.label) },
-                    )
-                }
-                Box {
-                    TextButton(onClick = { scopeMenu = true }) {
-                        val scope = when {
-                            query.feedId != null -> feeds.firstOrNull { it.id == query.feedId }
-                                ?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.url } ?: "Канал"
+    val screenTitle = when {
+        query.feedId != null -> feeds.firstOrNull { it.id == query.feedId }
+            ?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.url } ?: query.filter.label
+        query.folderId != null -> folders.firstOrNull { it.id == query.folderId }?.name ?: query.filter.label
+        else -> query.filter.label
+    }
 
-                            query.folderId != null -> folders.firstOrNull { it.id == query.folderId }?.name ?: "Папка"
-                            else -> "Все каналы"
-                        }
-                        Text(scope)
-                    }
-                    DropdownMenu(expanded = scopeMenu, onDismissRequest = { scopeMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Все каналы") },
-                            onClick = {
-                                state.selectFeed(null)
-                                scopeMenu = false
-                            },
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.widthIn(max = Dimensions.DrawerWidth),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(vertical = Dimensions.Gap),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = Dimensions.Screen, end = Dimensions.Gap, bottom = Dimensions.Gap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Minis News",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
                         )
-                        for (folder in folders) {
-                            // Счётчик непрочитанных у папки (5.2): сумма по её каналам.
-                            val folderUnread = if (ui.unreadBadgeFolders) {
-                                feeds.filter { it.folderId == folder.id }.sumOf { unreadByFeed[it.id] ?: 0 }
-                            } else 0
-                            DropdownMenuItem(
-                                text = {
-                                    Text(if (folderUnread > 0) "Папка: ${folder.name} ($folderUnread)" else "Папка: ${folder.name}")
-                                },
-                                onClick = {
-                                    state.selectFolder(folder.id)
-                                    scopeMenu = false
-                                },
+                        IconButton(
+                            onClick = {
+                                state.refreshScope(RefreshScope.All)
+                                coroutines.launch { drawerState.close() }
+                            },
+                            enabled = !refresh.running,
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Обновить всё")
+                        }
+                    }
+
+                    val itemPad = NavigationDrawerItemDefaults.ItemPadding
+                    NavigationDrawerItem(
+                        label = { Text("Непрочитанные") },
+                        icon = {
+                            Box(
+                                modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(Dimensions.UnreadDotPill)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.onSurface),
+                                )
+                            }
+                        },
+                        badge = if (unreadTotal > 0) {
+                            { Text(if (unreadTotal > 999) "999+" else unreadTotal.toString()) }
+                        } else null,
+                        selected = query.filter == JournalFilter.UNREAD && query.feedId == null && query.folderId == null,
+                        onClick = {
+                            state.selectFeed(null)
+                            state.setFilter(JournalFilter.UNREAD)
+                            coroutines.launch {
+                                drawerState.close()
+                                listState.scrollToItem(0)
+                            }
+                        },
+                        modifier = Modifier.padding(itemPad),
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Все статьи") },
+                        icon = {
+                            Icon(
+                                imageVector = AllArticlesIconVector,
+                                contentDescription = null,
+                                modifier = Modifier.size(Dimensions.FloatingBarIcon),
                             )
+                        },
+                        selected = query.filter == JournalFilter.ALL && query.feedId == null && query.folderId == null,
+                        onClick = {
+                            state.selectFeed(null)
+                            state.setFilter(JournalFilter.ALL)
+                            coroutines.launch {
+                                drawerState.close()
+                                listState.scrollToItem(0)
+                            }
+                        },
+                        modifier = Modifier.padding(itemPad),
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Звёзды") },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = null,
+                                modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                            )
+                        },
+                        selected = query.filter == JournalFilter.STARRED && query.feedId == null && query.folderId == null,
+                        onClick = {
+                            state.selectFeed(null)
+                            state.setFilter(JournalFilter.STARRED)
+                            coroutines.launch {
+                                drawerState.close()
+                                listState.scrollToItem(0)
+                            }
+                        },
+                        modifier = Modifier.padding(itemPad),
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.Gap))
+
+                    NavigationDrawerItem(
+                        label = { Text("Подписки и OPML") },
+                        icon = {
+                            Icon(
+                                imageVector = BookmarkIconVector,
+                                contentDescription = null,
+                                modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            coroutines.launch { drawerState.close() }
+                            onOpenSubscriptions()
+                        },
+                        modifier = Modifier.padding(itemPad),
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Настройки") },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            coroutines.launch { drawerState.close() }
+                            onOpenSettings()
+                        },
+                        modifier = Modifier.padding(itemPad),
+                    )
+
+                    if (folders.isNotEmpty() || feeds.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.Gap))
+                        Text(
+                            text = "Источники",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+                        )
+                        if (folders.isNotEmpty()) {
+                            for (folder in folders.sortedBy { it.position }) {
+                                val folderUnread = if (ui.unreadBadgeFolders) {
+                                    feeds.filter { it.folderId == folder.id }.sumOf { unreadByFeed[it.id] ?: 0 }
+                                } else 0
+                                NavigationDrawerItem(
+                                    label = {
+                                        Text(
+                                            text = folder.name,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    },
+                                    badge = if (folderUnread > 0) {
+                                        { Text(folderUnread.toString()) }
+                                    } else null,
+                                    selected = query.folderId == folder.id,
+                                    onClick = {
+                                        state.selectFolder(folder.id)
+                                        coroutines.launch {
+                                            drawerState.close()
+                                            listState.scrollToItem(0)
+                                        }
+                                    },
+                                    modifier = Modifier.padding(itemPad),
+                                )
+                            }
                         }
                         for (feed in feeds) {
                             val title = feed.title?.takeIf { it.isNotBlank() } ?: feed.url
                             val unread = if (ui.unreadBadgeFeeds) unreadByFeed[feed.id] ?: 0 else 0
-                            DropdownMenuItem(
-                                text = { Text(if (unread > 0) "$title ($unread)" else title) },
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        text = title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                badge = if (unread > 0) {
+                                    { Text(unread.toString()) }
+                                } else null,
+                                selected = query.feedId == feed.id,
                                 onClick = {
                                     state.selectFeed(feed.id)
-                                    scopeMenu = false
+                                    coroutines.launch {
+                                        drawerState.close()
+                                        listState.scrollToItem(0)
+                                    }
                                 },
+                                modifier = Modifier.padding(itemPad),
                             )
                         }
                     }
                 }
             }
-            HorizontalDivider()
-
-            // Потянуть вниз — обновить текущую область (всю ленту, папку или канал).
-            PullToRefreshBox(
-                isRefreshing = refresh.running,
-                onRefresh = { state.refreshScope(state.currentScope()) },
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                if (articles.isEmpty()) {
-                    JournalEmptyState(
-                        noFeeds = feeds.isEmpty(),
-                        filter = query.filter,
-                        onAddFeed = onOpenSubscriptions,
-                        onRefresh = { state.refreshScope(RefreshScope.All) },
-                    )
-                } else {
-                    LazyColumn(
-                        state = listState,
+        },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Минимальная бесшовная шапка в цвет фона, без разделителя и чипсов.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .statusBarsPadding()
+                        .height(Dimensions.TopBarHeight)
+                        .padding(horizontal = Dimensions.GapHalf),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { coroutines.launch { drawerState.open() } }) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Меню",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Text(
+                        text = screenTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .fillMaxSize()
-                            // Свайп вверх у конца списка (этап 6a): пока список можно прокрутить,
-                            // жест забирает прокрутка, и действие не срабатывает.
-                            .edgeVerticalSwipe(
-                                key = "journal-list",
-                                atTop = { false },
-                                atBottom = { !listState.canScrollForward },
-                                onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
-                            ),
-                        contentPadding = PaddingValues(bottom = Dimensions.PageBottom),
+                            .weight(1f)
+                            .padding(horizontal = Dimensions.Gap),
+                    )
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Поиск",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            state.markAllRead()
+                            coroutines.launch { snackbar.showSnackbar("Отмечено прочитанным") }
+                        },
                     ) {
-                        items(count = rows.size, key = { rows[it].key }) { index ->
-                            when (val row = rows[index]) {
-                                is JournalRow.Feed -> Text(
-                                    text = row.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = Dimensions.Screen,
-                                            top = Dimensions.SectionTop,
-                                            bottom = Dimensions.GapHalf,
-                                        ),
-                                )
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Прочитать всё",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
 
-                                is JournalRow.Day -> Text(
-                                    text = dayLabel(row.day),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = Dimensions.Screen,
-                                            top = Dimensions.SectionTop,
-                                            bottom = Dimensions.GapHalf,
-                                        ),
-                                )
+                RefreshStrip(
+                    running = refresh.running,
+                    done = refresh.done,
+                    total = refresh.total,
+                    newArticles = refresh.newArticles,
+                    reduceMotion = ui.reduceMotion,
+                )
 
-                                // Карточка сама отделена от соседей зазором 8 dp — разделителя нет.
-                                is JournalRow.Card -> {
-                                    val startAction = Gestures.rowSwipeAction(ui.listSwipeStart)
-                                    val endAction = Gestures.rowSwipeAction(ui.listSwipeEnd)
-                                    SwipeableRow(
-                                        startAction = startAction,
-                                        endAction = endAction,
-                                        onAction = { onRowSwipe(row.card, it) },
+                PullToRefreshBox(
+                    isRefreshing = refresh.running,
+                    onRefresh = { state.refreshScope(state.currentScope()) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    if (articles.isEmpty()) {
+                        JournalEmptyState(
+                            noFeeds = feeds.isEmpty(),
+                            filter = query.filter,
+                            onAddFeed = onOpenSubscriptions,
+                            onRefresh = { state.refreshScope(RefreshScope.All) },
+                        )
+                    } else if (isMagazine) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .edgeVerticalSwipe(
+                                    key = "journal-magazine",
+                                    atTop = { false },
+                                    atBottom = { !listState.canScrollForward },
+                                    onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
+                                ),
+                            contentPadding = PaddingValues(
+                                top = Dimensions.GapHalf,
+                                bottom = Dimensions.FloatingListBottom,
+                            ),
+                        ) {
+                            items(count = magazineRows.size, key = { magazineRows[it].key }) { index ->
+                                when (val row = magazineRows[index]) {
+                                    is MagazineRow.FeedHeader -> Text(
+                                        text = row.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = Dimensions.GridEdge,
+                                                end = Dimensions.GridEdge,
+                                                top = Dimensions.SectionTop,
+                                                bottom = Dimensions.Gap,
+                                            ),
+                                    )
+
+                                    is MagazineRow.Hero -> Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = Dimensions.GridEdge,
+                                                end = Dimensions.GridEdge,
+                                                bottom = Dimensions.GridRowGap,
+                                            ),
                                     ) {
-                                        ArticleRow(
+                                        ArticleHero(
                                             card = row.card,
                                             showTranslated = titlesOn && row.card.translatedLang == targetLang,
                                             onClick = { onOpenArticle(row.card.id) },
                                             onToggleRead = { state.toggleRead(row.card) },
                                             onToggleStar = { state.toggleStar(row.card) },
-                                            layout = ui.listLayout,
+                                            onOpenInBrowser = { openInBrowser(row.card) },
+                                            onShare = { shareCard(row.card) },
                                             cardSize = ui.cardSize,
                                             shortenTitles = ui.shortenTitles,
                                             showImage = ui.listImages,
                                         )
+                                    }
+
+                                    is MagazineRow.Pair -> Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = Dimensions.GridEdge,
+                                                end = Dimensions.GridEdge,
+                                                bottom = Dimensions.GridRowGap,
+                                            ),
+                                        horizontalArrangement = Arrangement.spacedBy(Dimensions.GridGap),
+                                    ) {
+                                        ArticleGridTile(
+                                            card = row.left,
+                                            showTranslated = titlesOn && row.left.translatedLang == targetLang,
+                                            onClick = { onOpenArticle(row.left.id) },
+                                            onToggleRead = { state.toggleRead(row.left) },
+                                            onToggleStar = { state.toggleStar(row.left) },
+                                            onOpenInBrowser = { openInBrowser(row.left) },
+                                            onShare = { shareCard(row.left) },
+                                            shortenTitles = ui.shortenTitles,
+                                            showImage = ui.listImages,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (row.right != null) {
+                                            ArticleGridTile(
+                                                card = row.right,
+                                                showTranslated = titlesOn && row.right.translatedLang == targetLang,
+                                                onClick = { onOpenArticle(row.right.id) },
+                                                onToggleRead = { state.toggleRead(row.right) },
+                                                onToggleStar = { state.toggleStar(row.right) },
+                                                onOpenInBrowser = { openInBrowser(row.right) },
+                                                onShare = { shareCard(row.right) },
+                                                shortenTitles = ui.shortenTitles,
+                                                showImage = ui.listImages,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .edgeVerticalSwipe(
+                                    key = "journal-list",
+                                    atTop = { false },
+                                    atBottom = { !listState.canScrollForward },
+                                    onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
+                                ),
+                            contentPadding = PaddingValues(bottom = Dimensions.FloatingListBottom),
+                        ) {
+                            items(count = classicRows.size, key = { classicRows[it].key }) { index ->
+                                when (val row = classicRows[index]) {
+                                    is JournalRow.Feed -> Text(
+                                        text = row.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = Dimensions.Screen,
+                                                top = Dimensions.SectionTop,
+                                                bottom = Dimensions.GapHalf,
+                                            ),
+                                    )
+
+                                    is JournalRow.Day -> Text(
+                                        text = dayLabel(row.day),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = Dimensions.Screen,
+                                                top = Dimensions.SectionTop,
+                                                bottom = Dimensions.GapHalf,
+                                            ),
+                                    )
+
+                                    is JournalRow.Card -> {
+                                        val startAction = Gestures.rowSwipeAction(ui.listSwipeStart)
+                                        val endAction = Gestures.rowSwipeAction(ui.listSwipeEnd)
+                                        SwipeableRow(
+                                            startAction = startAction,
+                                            endAction = endAction,
+                                            onAction = { onRowSwipe(row.card, it) },
+                                        ) {
+                                            ArticleRow(
+                                                card = row.card,
+                                                showTranslated = titlesOn && row.card.translatedLang == targetLang,
+                                                onClick = { onOpenArticle(row.card.id) },
+                                                onToggleRead = { state.toggleRead(row.card) },
+                                                onToggleStar = { state.toggleStar(row.card) },
+                                                layout = ui.listLayout,
+                                                cardSize = ui.cardSize,
+                                                shortenTitles = ui.shortenTitles,
+                                                showImage = ui.listImages,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -433,14 +739,24 @@ fun JournalScreen(
                     }
                 }
             }
+
+            // Парящая нижняя капсула переключения фильтра и перехода к подпискам.
+            FloatingJournalPill(
+                activeFilter = query.filter,
+                onSelectFilter = { filter ->
+                    state.setFilter(filter)
+                    coroutines.launch { listState.scrollToItem(0) }
+                },
+                onOpenSubscriptions = onOpenSubscriptions,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = Dimensions.FloatingBarBottom),
+            )
         }
     }
 }
 
-/**
- * Пустой журнал: причина и что с этим делать. Без каналов — «Добавить канал» ведёт
- * в «Подписки», в остальных случаях предлагаем обновить ленту.
- */
 @Composable
 private fun JournalEmptyState(
     noFeeds: Boolean,
@@ -448,13 +764,15 @@ private fun JournalEmptyState(
     onAddFeed: () -> Unit,
     onRefresh: () -> Unit,
 ) {
-    val modifier = Modifier.fillMaxSize()
+    val modifier = Modifier
+        .fillMaxSize()
+        .padding(bottom = Dimensions.FloatingListBottom)
     when {
         noFeeds -> EmptyState(
             icon = Icons.Default.AddCircle,
             title = "Каналов пока нет",
-            text = "Добавьте канал в «Подписках» — лента наполнится статьями.",
-            actionLabel = "Добавить канал",
+            text = "Добавьте канал или импортируйте готовый список подписок из OPML.",
+            actionLabel = "Добавить канал или OPML",
             onAction = onAddFeed,
             modifier = modifier,
         )

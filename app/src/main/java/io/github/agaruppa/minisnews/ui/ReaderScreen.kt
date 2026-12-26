@@ -21,12 +21,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -236,39 +236,38 @@ fun ReaderScreen(
                     IconButton(onClick = { share() }, enabled = !ui.url.isNullOrBlank()) {
                         Icon(Icons.Default.Share, contentDescription = "Поделиться")
                     }
-                    Box {
-                        IconButton(onClick = { menu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
-                        }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Открыть в браузере") },
-                                enabled = !ui.url.isNullOrBlank(),
-                                onClick = {
-                                    menu = false
-                                    ui.url?.let { openUrl(it) }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Поделиться в Markdown") },
-                                onClick = {
-                                    menu = false
-                                    shareMarkdown()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (ui.isRead) "Отметить непрочитанной" else "Отметить прочитанной") },
-                                onClick = {
-                                    menu = false
-                                    state.toggleRead()
-                                },
-                            )
-                        }
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
                     }
                 },
             )
         },
     ) { padding ->
+        if (menu) {
+            MinisActionSheet(
+                title = ui.title?.takeIf { it.isNotBlank() } ?: "Статья",
+                subtitle = ui.feedTitle?.takeIf { it.isNotBlank() },
+                onDismiss = { menu = false },
+                actions = listOf(
+                    SheetAction(
+                        title = "Открыть в браузере",
+                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                        enabled = !ui.url.isNullOrBlank(),
+                        onClick = { ui.url?.let { openUrl(it) } },
+                    ),
+                    SheetAction(
+                        title = "Поделиться в Markdown",
+                        icon = Icons.Default.Share,
+                        onClick = { shareMarkdown() },
+                    ),
+                    SheetAction(
+                        title = if (ui.isRead) "Отметить непрочитанной" else "Отметить прочитанной",
+                        icon = Icons.Default.CheckCircle,
+                        onClick = { state.toggleRead() },
+                    ),
+                ),
+            )
+        }
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when {
                 // «Уменьшить анимацию» (5.4): вместо крутящегося индикатора — только текст.

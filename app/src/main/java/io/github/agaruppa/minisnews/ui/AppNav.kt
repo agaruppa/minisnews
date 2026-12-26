@@ -11,11 +11,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -109,104 +107,95 @@ fun AppNav(app: App) {
 
     val push: (Screen) -> Unit = { stack = stack + it }
     val pop: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
-    val selectTab: (MinisTab) -> Unit = { tab -> stack = listOf(tab.screen) }
 
-    // «Назад»: с вложенного экрана — на уровень выше; с корня не-журнальной вкладки —
-    // в журнал; с журнала — выход из приложения (обработчик выключен).
+    // «Назад»: с любого вложенного экрана (Читалка / Поиск / Подписки / Настройки) — на шаг назад;
+    // с корня журнала — выход из приложения.
     BackHandler(enabled = stack.size > 1 || current != Screen.Journal) {
         stack = if (stack.size > 1) stack.dropLast(1) else listOf(Screen.Journal)
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val wide = maxWidth >= Dimensions.RailBreakpoint
-        val topLevel = current.topLevel
-        // Единственный SnackbarHost приложения живёт в этом Scaffold; экраны получают его
-        // состояние через LocalSnackbarHostState — позиция и отступы у всех одинаковые.
-        CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                // Отступы системных полос раздают сами экраны (их шапки и Scaffold), поэтому
-                // внешний Scaffold добавляет только высоту навигации.
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                bottomBar = {
-                    if (topLevel && !wide) {
-                        MinisNavigationBar(current = current.tab, onSelect = selectTab)
-                    }
-                },
-                snackbarHost = { SnackbarHost(snackbar) },
-            ) { padding ->
-                Row(modifier = Modifier.fillMaxSize().padding(padding)) {
-                    if (topLevel && wide) {
-                        MinisNavigationRail(current = current.tab, onSelect = selectTab)
-                    }
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        AnimatedContent(
-                            targetState = current,
-                            modifier = Modifier.fillMaxSize(),
-                            transitionSpec = {
-                                when {
-                                    // 5.4 «Уменьшить анимацию» — переходы не проигрываются.
-                                    settings.reduceMotion ->
-                                        EnterTransition.None togetherWith ExitTransition.None
+    // Единственный SnackbarHost приложения живёт в этом Scaffold; на главном экране журнала
+    // приподнят над плавающей нижней капсулой, чтобы не перекрывать её.
+    CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbar,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(
+                            bottom = if (current == Screen.Journal) Dimensions.FloatingSnackbarBottom
+                            else Dimensions.Gap,
+                        ),
+                )
+            },
+        ) { padding ->
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                AnimatedContent(
+                    targetState = current,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        when {
+                            settings.reduceMotion ->
+                                EnterTransition.None togetherWith ExitTransition.None
 
-                                    // Смена вкладки — короткий fade без сдвига.
-                                    initialState.topLevel && targetState.topLevel ->
-                                        fadeIn(tween(TAB_FADE_MS)) togetherWith fadeOut(tween(TAB_FADE_MS))
+                            targetState == Screen.Journal ->
+                                (slideInHorizontally(tween(SLIDE_MS)) { -it / 4 } +
+                                    fadeIn(tween(SLIDE_MS))) togetherWith
+                                    (slideOutHorizontally(tween(SLIDE_MS)) { it / 4 } +
+                                        fadeOut(tween(SLIDE_MS)))
 
-                                    // Возврат на вкладку с вложенного экрана — обратный слайд.
-                                    targetState.topLevel ->
-                                        (slideInHorizontally(tween(SLIDE_MS)) { -it / 4 } +
-                                            fadeIn(tween(SLIDE_MS))) togetherWith
-                                            (slideOutHorizontally(tween(SLIDE_MS)) { it / 4 } +
-                                                fadeOut(tween(SLIDE_MS)))
-
-                                    // Переход вперёд — слайд влево с растворением.
-                                    else ->
-                                        (slideInHorizontally(tween(SLIDE_MS)) { it / 4 } +
-                                            fadeIn(tween(SLIDE_MS))) togetherWith
-                                            (slideOutHorizontally(tween(SLIDE_MS)) { -it / 4 } +
-                                                fadeOut(tween(SLIDE_MS)))
-                                }
-                            },
-                            label = "minis-screen",
-                        ) { screen ->
-                            when (screen) {
-                                Screen.Journal -> JournalScreen(
-                                    app = app,
-                                    state = journalState,
-                                    listState = journalListState,
-                                    onOpenArticle = { push(Screen.Reader(it)) },
-                                    onOpenSubscriptions = { selectTab(MinisTab.SUBSCRIPTIONS) },
-                                )
-
-                                is Screen.Reader -> ReaderScreen(
-                                    app = app,
-                                    articleId = screen.articleId,
-                                    onBack = pop,
-                                    // Свайп «предыдущая / следующая статья» (6a): соседняя статья
-                                    // заменяет текущую в стеке — «Назад» возвращает в журнал.
-                                    onOpenArticle = { id -> stack = stack.dropLast(1) + Screen.Reader(id) },
-                                )
-
-                                Screen.Search -> SearchScreen(
-                                    app = app,
-                                    onOpenArticle = { push(Screen.Reader(it)) },
-                                )
-
-                                Screen.Subscriptions -> SubscriptionsScreen(app = app)
-
-                                Screen.Settings -> SettingsScreen(
-                                    app = app,
-                                    onOpenSection = { push(Screen.SettingsSectionScreen(it)) },
-                                )
-
-                                is Screen.SettingsSectionScreen -> SettingsSectionScreen(
-                                    app = app,
-                                    section = screen.section,
-                                    onBack = pop,
-                                )
-                            }
+                            else ->
+                                (slideInHorizontally(tween(SLIDE_MS)) { it / 4 } +
+                                    fadeIn(tween(SLIDE_MS))) togetherWith
+                                    (slideOutHorizontally(tween(SLIDE_MS)) { -it / 4 } +
+                                        fadeOut(tween(SLIDE_MS)))
                         }
+                    },
+                    label = "minis-screen",
+                ) { screen ->
+                    when (screen) {
+                        Screen.Journal -> JournalScreen(
+                            app = app,
+                            state = journalState,
+                            listState = journalListState,
+                            onOpenArticle = { push(Screen.Reader(it)) },
+                            onOpenSearch = { push(Screen.Search) },
+                            onOpenSubscriptions = { push(Screen.Subscriptions) },
+                            onOpenSettings = { push(Screen.Settings) },
+                        )
+
+                        is Screen.Reader -> ReaderScreen(
+                            app = app,
+                            articleId = screen.articleId,
+                            onBack = pop,
+                            onOpenArticle = { id -> stack = stack.dropLast(1) + Screen.Reader(id) },
+                        )
+
+                        Screen.Search -> SearchScreen(
+                            app = app,
+                            onOpenArticle = { push(Screen.Reader(it)) },
+                            onBack = pop,
+                        )
+
+                        Screen.Subscriptions -> SubscriptionsScreen(
+                            app = app,
+                            onBack = pop,
+                        )
+
+                        Screen.Settings -> SettingsScreen(
+                            app = app,
+                            onOpenSection = { push(Screen.SettingsSectionScreen(it)) },
+                            onBack = pop,
+                        )
+
+                        is Screen.SettingsSectionScreen -> SettingsSectionScreen(
+                            app = app,
+                            section = screen.section,
+                            onBack = pop,
+                        )
                     }
                 }
             }

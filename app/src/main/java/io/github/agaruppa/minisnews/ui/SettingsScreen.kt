@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,15 +78,19 @@ private val INTERVALS = listOf(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(app: App, onOpenSection: (SettingSection) -> Unit) {
+fun SettingsScreen(
+    app: App,
+    onOpenSection: (SettingSection) -> Unit,
+    onBack: (() -> Unit)? = null,
+) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            MinisRootTopAppBar(title = "Настройки")
+            MinisTopAppBar(title = "Настройки", onBack = onBack)
         },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).navigationBarsPadding(),
             contentPadding = PaddingValues(
                 top = Dimensions.GapHalf,
                 bottom = Dimensions.PageBottom,
@@ -97,7 +102,7 @@ fun SettingsScreen(app: App, onOpenSection: (SettingSection) -> Unit) {
                     SectionTitle(groupTitle)
                     // Разделы одной группы — в общей карточке, между строками разделитель.
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
+                        shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()

@@ -90,6 +90,31 @@ object Dimensions {
     val CardImageMedium = 168.dp
     val CardImageLarge = 224.dp
 
+    /** Журнальная сетка: поля экрана (12), зазор между колонками (12) и между рядами (18). */
+    val GridEdge = 12.dp
+    val GridGap = 12.dp
+    val GridRowGap = 18.dp
+
+    /** Главная hero-карточка журнала по размеру карточек (200 / 236 / 272). */
+    val HeroHeightSmall = 200.dp
+    val HeroHeightMedium = 236.dp
+    val HeroHeightLarge = 272.dp
+
+    /** Точка непрочитанного в журнальной сетке (5) и в плавающей капсуле (8). */
+    val UnreadDotSmall = 5.dp
+    val UnreadDotPill = 8.dp
+
+    /** Плавающая нижняя капсула журнала: отступ снизу (14), тень (12), иконка (20) и поля. */
+    val FloatingBarBottom = 14.dp
+    val FloatingBarElevation = 12.dp
+    val FloatingBarIcon = 20.dp
+    val FloatingBarItemPadH = 14.dp
+    val FloatingBarItemPadV = 10.dp
+    val FloatingListBottom = 112.dp
+    val FloatingSnackbarBottom = 76.dp
+    val BadgePad = 6.dp
+    val DrawerWidth = 300.dp
+
     /**
      * Доля высоты экрана под страницу горизонтальной прокрутки читалки (0.72).
      * Высота экрана приходит из конфигурации в dp, поэтому литерал `.dp` живёт здесь.

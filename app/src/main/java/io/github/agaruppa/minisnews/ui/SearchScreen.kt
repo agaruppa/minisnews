@@ -12,19 +12,21 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +70,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
+fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: (() -> Unit)? = null) {
     var text by remember { mutableStateOf("") }
     // Фильтры без текста: текст живёт в поле ввода и подмешивается в active.
     var filters by remember { mutableStateOf(SearchQuery()) }
@@ -81,7 +84,7 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
     var showFilters by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SavedSearch?>(null) }
-    var menuFor by remember { mutableStateOf<Long?>(null) }
+    var menuFor by remember { mutableStateOf<SavedSearch?>(null) }
 
     val scope = rememberCoroutineScope()
     val feeds by app.feedRepository.feeds.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -123,26 +126,56 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             MinisTopAppBar(
+                onBack = onBack,
                 title = {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        placeholder = { Text("Поиск по статьям") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        trailingIcon = {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = Dimensions.Screen),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = Dimensions.Touch)
+                                .padding(horizontal = Dimensions.Screen),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BasicTextField(
+                                value = text,
+                                onValueChange = { text = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                decorationBox = { inner ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (text.isEmpty()) {
+                                            Text(
+                                                text = "Поиск по статьям",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
                             if (text.isNotEmpty()) {
                                 IconButton(onClick = { text = "" }) {
                                     Icon(Icons.Default.Clear, contentDescription = "Очистить")
                                 }
                             }
-                        },
-                    )
+                        }
+                    }
                 },
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding).navigationBarsPadding()) {
             // --- фильтры и сохранённые поиски (6c) ---
             Row(
                 modifier = Modifier
@@ -184,17 +217,13 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
             if (saved.isNotEmpty()) {
                 SavedSearchRow(
                     saved = saved,
-                    menuFor = menuFor,
                     onMenu = { menuFor = it },
                     onApply = { s ->
                         filters = s.query.copy(text = "")
                         text = s.query.text
                     },
-                    onRename = { renameTarget = it },
-                    onDelete = { s -> scope.launch { app.savedSearches.delete(s.id) } },
                 )
             }
-            HorizontalDivider()
 
             if (busy) {
                 // Статус поиска — liveRegion: TalkBack объявляет «Ищу…» сам.
@@ -345,6 +374,28 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
         )
     }
 
+    // --- шторка действий для сохранённого поиска ---
+    menuFor?.let { target ->
+        MinisActionSheet(
+            title = target.name,
+            subtitle = "Сохранённый поиск",
+            onDismiss = { menuFor = null },
+            actions = listOf(
+                SheetAction(
+                    title = "Переименовать",
+                    icon = Icons.Default.Edit,
+                    onClick = { renameTarget = target },
+                ),
+                SheetAction(
+                    title = "Удалить",
+                    icon = Icons.Default.Delete,
+                    destructive = true,
+                    onClick = { scope.launch { app.savedSearches.delete(target.id) } },
+                ),
+            ),
+        )
+    }
+
     // --- диалог «Переименовать» ---
     renameTarget?.let { target ->
         var name by remember(target.id) { mutableStateOf(target.name) }
@@ -378,11 +429,8 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
 @Composable
 private fun SavedSearchRow(
     saved: List<SavedSearch>,
-    menuFor: Long?,
-    onMenu: (Long?) -> Unit,
+    onMenu: (SavedSearch) -> Unit,
     onApply: (SavedSearch) -> Unit,
-    onRename: (SavedSearch) -> Unit,
-    onDelete: (SavedSearch) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -393,44 +441,24 @@ private fun SavedSearchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (s in saved) {
-            Box {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    // Свой чипс: M3 не добавляет ему минимальную область нажатия,
-                    // поэтому 48 dp задаём сами (гайдлайн: цель нажатия >= 48 dp).
-                    modifier = Modifier
-                        .heightIn(min = Dimensions.Touch)
-                        .combinedClickable(
-                            onClick = { onApply(s) },
-                            onLongClick = { onMenu(s.id) },
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .heightIn(min = Dimensions.Touch)
+                    .combinedClickable(
+                        onClick = { onApply(s) },
+                        onLongClick = { onMenu(s) },
+                    ),
+            ) {
+                Box(contentAlignment = Alignment.CenterStart) {
+                    Text(
+                        text = s.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(
+                            horizontal = Dimensions.Screen,
+                            vertical = Dimensions.Gap,
                         ),
-                ) {
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        Text(
-                            text = s.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(
-                                horizontal = Dimensions.CardPadding,
-                                vertical = Dimensions.Gap,
-                            ),
-                        )
-                    }
-                }
-                DropdownMenu(expanded = menuFor == s.id, onDismissRequest = { onMenu(null) }) {
-                    DropdownMenuItem(
-                        text = { Text("Переименовать") },
-                        onClick = {
-                            onMenu(null)
-                            onRename(s)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Удалить") },
-                        onClick = {
-                            onMenu(null)
-                            onDelete(s)
-                        },
                     )
                 }
             }
