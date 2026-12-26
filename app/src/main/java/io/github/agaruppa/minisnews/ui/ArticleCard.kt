@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Star
@@ -195,17 +196,19 @@ internal fun HeroMagazineCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    cornerRadiusDp: Int = 16,
 ) {
     val hasPhoto = !imageUrl.isNullOrBlank()
     val scheme = MaterialTheme.colorScheme
+    val cardShape = RoundedCornerShape(Dimensions.cardCorner(cornerRadiusDp))
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = cardShape,
         color = scheme.surfaceContainerHigh,
         border = if (!hasPhoto) BorderStroke(Dimensions.Divider, scheme.outlineVariant.copy(alpha = 0.35f)) else null,
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(MaterialTheme.shapes.large)
+            .clip(cardShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -338,19 +341,21 @@ internal fun GridMagazineTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    cornerRadiusDp: Int = 16,
 ) {
     val scheme = MaterialTheme.colorScheme
     val hasPhoto = !imageUrl.isNullOrBlank()
+    val tileShape = RoundedCornerShape(Dimensions.cardCorner(cornerRadiusDp))
     Column(
         modifier = modifier
-            .clip(MaterialTheme.shapes.large)
+            .clip(tileShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.02f)
-                .clip(MaterialTheme.shapes.large)
+                .clip(tileShape)
                 .background(scheme.surfaceContainerHigh),
         ) {
             if (hasPhoto) {
@@ -362,7 +367,7 @@ internal fun GridMagazineTile(
                 )
             } else {
                 Surface(
-                    shape = MaterialTheme.shapes.large,
+                    shape = tileShape,
                     color = scheme.surfaceContainerHigh,
                     border = BorderStroke(Dimensions.Divider, scheme.outlineVariant.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxSize(),

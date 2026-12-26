@@ -93,6 +93,9 @@ data class ReaderUi(
     val swipeUp: String = SwipeValues.PREVIOUS,
     /** Значение настройки `reader_swipe_down` (свайп вниз в области текста). */
     val swipeDown: String = SwipeValues.NEXT,
+    /** Горизонтальные свайпы читалки (влево / вправо). */
+    val swipeLeft: String = SwipeValues.NEXT,
+    val swipeRight: String = SwipeValues.BACK,
 )
 
 /**
@@ -159,6 +162,8 @@ class ReaderState(
                 reduceMotion = prefs.reduceMotion,
                 swipeUp = prefs.readerSwipeUp,
                 swipeDown = prefs.readerSwipeDown,
+                swipeLeft = prefs.readerSwipeLeft,
+                swipeRight = prefs.readerSwipeRight,
             )
             val targetLang = TranslateLangs.resolve(prefs.translateLang)
             // Кэш показываем только если он на нужном языке: после смены языка

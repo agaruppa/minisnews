@@ -52,6 +52,8 @@ data class AppSettings(
     val showUnreadOnly: Boolean = false,
     /** small — мелкие, medium — обычные, large — крупные. */
     val cardSize: String = "medium",
+    /** Скругление углов карточек в журнальной сетке, dp (0…24). */
+    val cardCornerRadius: Int = 16,
     val listImages: Boolean = true,
     /** «Не больше статей из одного канала за обновление»; 0 — без ограничения. */
     val feedRefreshLimit: Int = 0,
@@ -75,6 +77,14 @@ data class AppSettings(
     val readerSwipeUp: String = "previous",
     /** Свайп вниз в читалке: disabled / open_browser / next / full_text. */
     val readerSwipeDown: String = "next",
+    /** Свайп влево в читалке. */
+    val readerSwipeLeft: String = "next",
+    /** Свайп вправо в читалке. */
+    val readerSwipeRight: String = "back",
+    /** Свайп влево в ленте (журнале). */
+    val journalSwipeLeft: String = "next_feed",
+    /** Свайп вправо в ленте (журнале). */
+    val journalSwipeRight: String = "open_drawer",
     /** Свайп строки списка вправо: disabled / toggle_read / toggle_star / open_browser / share. */
     val listSwipeStart: String = "toggle_read",
     /** Свайп строки списка влево: те же варианты. */
@@ -132,6 +142,7 @@ data class AppSettings(
             unreadBadgeFeeds = p.bool(Setting.UNREAD_BADGE_FEEDS),
             showUnreadOnly = p.bool(Setting.SHOW_UNREAD_ONLY),
             cardSize = p.string(Setting.CARD_SIZE),
+            cardCornerRadius = p.int(Setting.CARD_CORNER_RADIUS),
             listImages = p.bool(Setting.LIST_IMAGES),
             feedRefreshLimit = p.int(Setting.FEED_REFRESH_LIMIT),
             readerFont = p.string(Setting.READER_FONT),
@@ -143,6 +154,10 @@ data class AppSettings(
             readerHorizontalScroll = p.bool(Setting.READER_HORIZONTAL_SCROLL),
             readerSwipeUp = p.string(Setting.READER_SWIPE_UP),
             readerSwipeDown = p.string(Setting.READER_SWIPE_DOWN),
+            readerSwipeLeft = p.string(Setting.READER_SWIPE_LEFT),
+            readerSwipeRight = p.string(Setting.READER_SWIPE_RIGHT),
+            journalSwipeLeft = p.string(Setting.JOURNAL_SWIPE_LEFT),
+            journalSwipeRight = p.string(Setting.JOURNAL_SWIPE_RIGHT),
             listSwipeStart = p.string(Setting.LIST_SWIPE_START),
             listSwipeEnd = p.string(Setting.LIST_SWIPE_END),
             listSwipeBottom = p.string(Setting.LIST_SWIPE_BOTTOM),
@@ -257,6 +272,8 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setCardSize(size: String) = put(Setting.CARD_SIZE, size)
 
+    suspend fun setCardCornerRadius(dp: Int) = put(Setting.CARD_CORNER_RADIUS, dp.coerceIn(0, 32))
+
     suspend fun setListImages(enabled: Boolean) = put(Setting.LIST_IMAGES, enabled)
 
     suspend fun setFeedRefreshLimit(limit: Int) = put(Setting.FEED_REFRESH_LIMIT, limit.coerceAtLeast(0))
@@ -282,6 +299,14 @@ class SettingsRepository(private val context: Context) {
     suspend fun setReaderSwipeUp(action: String) = put(Setting.READER_SWIPE_UP, action)
 
     suspend fun setReaderSwipeDown(action: String) = put(Setting.READER_SWIPE_DOWN, action)
+
+    suspend fun setReaderSwipeLeft(action: String) = put(Setting.READER_SWIPE_LEFT, action)
+
+    suspend fun setReaderSwipeRight(action: String) = put(Setting.READER_SWIPE_RIGHT, action)
+
+    suspend fun setJournalSwipeLeft(action: String) = put(Setting.JOURNAL_SWIPE_LEFT, action)
+
+    suspend fun setJournalSwipeRight(action: String) = put(Setting.JOURNAL_SWIPE_RIGHT, action)
 
     suspend fun setListSwipeStart(action: String) = put(Setting.LIST_SWIPE_START, action)
 

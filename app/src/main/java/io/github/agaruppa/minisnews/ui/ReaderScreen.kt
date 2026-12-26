@@ -174,9 +174,14 @@ fun ReaderScreen(
         }
     }
 
-    /** Свайп по тексту читалки (5.3): действие выбирается настройкой, направление — жестом. */
+    /** Свайп по тексту читалки (вертикальный и горизонтальный). */
     fun onReaderSwipe(direction: SwipeDirection) {
-        val value = if (direction == SwipeDirection.UP) ui.swipeUp else ui.swipeDown
+        val value = when (direction) {
+            SwipeDirection.UP -> ui.swipeUp
+            SwipeDirection.DOWN -> ui.swipeDown
+            SwipeDirection.LEFT -> ui.swipeLeft
+            SwipeDirection.RIGHT -> ui.swipeRight
+        }
         when (Gestures.readerSwipeAction(value)) {
             ReaderSwipeAction.DISABLED -> Unit
             ReaderSwipeAction.LOAD_FULL_TEXT ->
@@ -189,6 +194,11 @@ fun ReaderScreen(
             }
             ReaderSwipeAction.PREVIOUS_ARTICLE -> openNeighbour(previous = true)
             ReaderSwipeAction.NEXT_ARTICLE -> openNeighbour(previous = false)
+            ReaderSwipeAction.GO_BACK -> onBack()
+            ReaderSwipeAction.OPEN_MENU -> {
+                if (appSettings.fullscreen) readerChromeOpen = !readerChromeOpen
+                else menu = true
+            }
         }
     }
 
@@ -344,6 +354,11 @@ fun ReaderScreen(
                             key = articleId to ui.horizontalScroll,
                             atTop = { !listState.canScrollBackward },
                             atBottom = { !listState.canScrollForward },
+                            onSwipe = { onReaderSwipe(it) },
+                        )
+                        .horizontalSwipe(
+                            key = Triple(articleId, ui.swipeLeft, ui.swipeRight),
+                            enabled = !ui.horizontalScroll,
                             onSwipe = { onReaderSwipe(it) },
                         ),
                 ) {

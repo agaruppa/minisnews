@@ -60,6 +60,7 @@ class SettingsRegistryTest {
         Setting.UNREAD_BADGE_FEEDS to { s: AppSettings -> s.unreadBadgeFeeds },
         Setting.SHOW_UNREAD_ONLY to { s: AppSettings -> s.showUnreadOnly },
         Setting.CARD_SIZE to { s: AppSettings -> s.cardSize },
+        Setting.CARD_CORNER_RADIUS to { s: AppSettings -> s.cardCornerRadius },
         Setting.LIST_IMAGES to { s: AppSettings -> s.listImages },
         Setting.FEED_REFRESH_LIMIT to { s: AppSettings -> s.feedRefreshLimit },
         Setting.READER_FONT to { s: AppSettings -> s.readerFont },
@@ -85,6 +86,10 @@ class SettingsRegistryTest {
         // 6a: жесты
         Setting.READER_SWIPE_UP to { s: AppSettings -> s.readerSwipeUp },
         Setting.READER_SWIPE_DOWN to { s: AppSettings -> s.readerSwipeDown },
+        Setting.READER_SWIPE_LEFT to { s: AppSettings -> s.readerSwipeLeft },
+        Setting.READER_SWIPE_RIGHT to { s: AppSettings -> s.readerSwipeRight },
+        Setting.JOURNAL_SWIPE_LEFT to { s: AppSettings -> s.journalSwipeLeft },
+        Setting.JOURNAL_SWIPE_RIGHT to { s: AppSettings -> s.journalSwipeRight },
         Setting.LIST_SWIPE_START to { s: AppSettings -> s.listSwipeStart },
         Setting.LIST_SWIPE_END to { s: AppSettings -> s.listSwipeEnd },
         Setting.LIST_SWIPE_BOTTOM to { s: AppSettings -> s.listSwipeBottom },

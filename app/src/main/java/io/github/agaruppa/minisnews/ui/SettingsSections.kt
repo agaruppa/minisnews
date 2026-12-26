@@ -311,6 +311,14 @@ private val CARD_SIZES = listOf(
     CardSizes.LARGE to "Крупные",
 )
 
+private val CARD_CORNERS = listOf(
+    "0" to "Без скругления (0 dp)",
+    "8" to "Малое (8 dp)",
+    "12" to "Среднее (12 dp)",
+    "16" to "Крупное (16 dp)",
+    "24" to "Максимальное (24 dp)",
+)
+
 private val FEED_LIMITS = listOf(
     "0" to "Без ограничения",
     "5" to "5",
@@ -344,6 +352,13 @@ internal fun ListSettingsSection(
         options = CARD_SIZES,
         selected = settings.cardSize,
         onSelect = { v -> scope.launch { app.settings.setCardSize(v) } },
+    )
+    ChoiceRow(
+        title = "Скругление карточек",
+        subtitle = "Радиус углов карточек в журнальном режиме",
+        options = CARD_CORNERS,
+        selected = settings.cardCornerRadius.toString(),
+        onSelect = { v -> scope.launch { app.settings.setCardCornerRadius(v.toIntOrNull() ?: 16) } },
     )
     SwitchRow(
         title = "Картинки в списке",
@@ -562,6 +577,20 @@ internal fun GesturesSettingsSection(
 ) {
     SectionTitle("Читалка")
     ChoiceRow(
+        title = "Свайп влево",
+        subtitle = "Переход по статьям, меню или возврат",
+        options = Gestures.readerHorizontalOptions,
+        selected = settings.readerSwipeLeft,
+        onSelect = { v -> scope.launch { app.settings.setReaderSwipeLeft(v) } },
+    )
+    ChoiceRow(
+        title = "Свайп вправо",
+        subtitle = "Возврат в ленту, предыдущая статья или меню",
+        options = Gestures.readerHorizontalOptions,
+        selected = settings.readerSwipeRight,
+        onSelect = { v -> scope.launch { app.settings.setReaderSwipeRight(v) } },
+    )
+    ChoiceRow(
         title = "Свайп вверх",
         subtitle = "Срабатывает у конца статьи",
         options = Gestures.readerUpOptions,
@@ -577,7 +606,30 @@ internal fun GesturesSettingsSection(
     )
 
     Spacer(Modifier.height(Dimensions.Gap))
-    SectionTitle("Список статей")
+    SectionTitle("Лента (журнал)")
+    ChoiceRow(
+        title = "Свайп влево",
+        subtitle = "Переход вперёд/назад по каналам, вкладкам или меню",
+        options = Gestures.journalHorizontalOptions,
+        selected = settings.journalSwipeLeft,
+        onSelect = { v -> scope.launch { app.settings.setJournalSwipeLeft(v) } },
+    )
+    ChoiceRow(
+        title = "Свайп вправо",
+        subtitle = "Вызов боковой шторки, меню или переход назад",
+        options = Gestures.journalHorizontalOptions,
+        selected = settings.journalSwipeRight,
+        onSelect = { v -> scope.launch { app.settings.setJournalSwipeRight(v) } },
+    )
+    ChoiceRow(
+        title = "Свайп вверх у конца списка",
+        options = Gestures.listBottomOptions,
+        selected = settings.listSwipeBottom,
+        onSelect = { v -> scope.launch { app.settings.setListSwipeBottom(v) } },
+    )
+
+    Spacer(Modifier.height(Dimensions.Gap))
+    SectionTitle("Строки списка (Карточки / Компактный)")
     ChoiceRow(
         title = "Свайп строки вправо",
         options = Gestures.rowOptions,
@@ -589,11 +641,5 @@ internal fun GesturesSettingsSection(
         options = Gestures.rowOptions,
         selected = settings.listSwipeEnd,
         onSelect = { v -> scope.launch { app.settings.setListSwipeEnd(v) } },
-    )
-    ChoiceRow(
-        title = "Свайп вверх у конца списка",
-        options = Gestures.listBottomOptions,
-        selected = settings.listSwipeBottom,
-        onSelect = { v -> scope.launch { app.settings.setListSwipeBottom(v) } },
     )
 }

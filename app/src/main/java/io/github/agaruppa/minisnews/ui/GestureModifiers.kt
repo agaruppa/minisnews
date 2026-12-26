@@ -79,6 +79,43 @@ internal fun Modifier.edgeVerticalSwipe(
 }
 
 /**
+ * Горизонтальный свайп по экрану (влево / вправо): читает события в [PointerEventPass.Initial]
+ * без блокировки вертикальной прокрутки и кликов, срабатывает при доминирующем
+ * горизонтальном смещении длиннее [thresholdDp].
+ */
+@Composable
+internal fun Modifier.horizontalSwipe(
+    key: Any?,
+    enabled: Boolean = true,
+    thresholdDp: Float = Gestures.THRESHOLD_DP,
+    onSwipe: (SwipeDirection) -> Unit,
+): Modifier {
+    if (!enabled) return this
+    val density = LocalDensity.current
+    val thresholdPx = with(density) { thresholdDp.dp.toPx() }
+    val densityValue = density.density
+    val currentOnSwipe by rememberUpdatedState(onSwipe)
+    return pointerInput(key, thresholdPx, enabled) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var dx = 0f
+            var dy = 0f
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                dx += change.positionChange().x
+                dy += change.positionChange().y
+                if (!change.pressed) break
+            }
+            val gesture = Gestures.resolve(dy, dx, thresholdDp, densityValue)
+            if (gesture is SwipeGesture.Horizontal) {
+                currentOnSwipe(gesture.direction)
+            }
+        }
+    }
+}
+
+/**
  * Строка списка со свайпом вправо ([startAction]) и влево ([endAction]) (этап 6a).
  * Строка едет за пальцем, после отпускания возвращается на место; удаления строки нет —
  * срабатывает выбранное действие (прочитано, звезда, браузер, поделиться).

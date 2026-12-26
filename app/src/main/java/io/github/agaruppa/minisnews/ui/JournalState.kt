@@ -179,6 +179,25 @@ class JournalState(
         return true
     }
 
+    /** «Предыдущий канал» свайпом назад по ленте. */
+    fun selectPreviousFeed(): Boolean {
+        val list = feeds.value
+        if (list.isEmpty()) return false
+        val current = _query.value.feedId
+        val index = list.indexOfFirst { it.id == current }
+        val prev = if (index <= 0) list.last() else list[index - 1]
+        selectFeed(prev.id)
+        return true
+    }
+
+    /** Смена фильтра вперёд/назад в порядке плавающей капсулы (Звёзды ↔ Непрочитанные ↔ Все). */
+    fun cycleFilter(forward: Boolean) {
+        val order = listOf(JournalFilter.STARRED, JournalFilter.UNREAD, JournalFilter.ALL)
+        val idx = order.indexOf(_query.value.filter).coerceAtLeast(0)
+        val next = if (forward) order[(idx + 1) % order.size] else order[(idx - 1 + order.size) % order.size]
+        setFilter(next)
+    }
+
     /** Подгрузка старых при прокрутке (без Paging): LIMIT растёт шагами до потолка. */
     fun loadMore() {
         _query.update { q ->

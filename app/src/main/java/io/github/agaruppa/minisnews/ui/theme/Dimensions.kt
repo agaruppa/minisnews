@@ -127,4 +127,7 @@ object Dimensions {
 
     /** Поля читалки из настроек 5.3: значение настройки уже в dp (0…48). */
     fun readerMargin(dp: Int): Dp = dp.dp
+
+    /** Скругление углов карточек в журнальном режиме из настроек (0…32 dp). */
+    fun cardCorner(dp: Int): Dp = dp.coerceIn(0, 32).dp
 }

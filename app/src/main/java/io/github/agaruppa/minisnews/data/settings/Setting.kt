@@ -80,6 +80,8 @@ enum class Setting(
 
     /** Размер карточек: small — мелкие, medium — обычные, large — крупные. */
     CARD_SIZE("card_size", SettingType.STRING, "medium", SettingSection.LIST),
+    /** Скругление углов карточек в журнальном режиме, dp (0 / 8 / 12 / 16 / 24). */
+    CARD_CORNER_RADIUS("card_corner_radius", SettingType.INT, 16, SettingSection.LIST),
     LIST_IMAGES("list_images", SettingType.BOOL, true, SettingSection.LIST),
 
     /** «Не больше статей из одного канала за обновление»; 0 — без ограничения. */
@@ -112,6 +114,18 @@ enum class Setting(
 
     /** Свайп вниз в области текста читалки: disabled / open_browser / next / full_text. */
     READER_SWIPE_DOWN("reader_swipe_down", SettingType.STRING, "next", SettingSection.GESTURES),
+
+    /** Свайп влево в читалке: next / previous / back / open_menu / full_text / open_browser / disabled. */
+    READER_SWIPE_LEFT("reader_swipe_left", SettingType.STRING, "next", SettingSection.GESTURES),
+
+    /** Свайп вправо в читалке: back / previous / next / open_menu / full_text / open_browser / disabled. */
+    READER_SWIPE_RIGHT("reader_swipe_right", SettingType.STRING, "back", SettingSection.GESTURES),
+
+    /** Свайп влево в ленте: next_feed / prev_feed / next_filter / prev_filter / open_drawer / toggle_menu / ... */
+    JOURNAL_SWIPE_LEFT("journal_swipe_left", SettingType.STRING, "next_feed", SettingSection.GESTURES),
+
+    /** Свайп вправо в ленте: open_drawer / toggle_menu / prev_feed / next_feed / ... */
+    JOURNAL_SWIPE_RIGHT("journal_swipe_right", SettingType.STRING, "open_drawer", SettingSection.GESTURES),
 
     /** Свайп строки списка вправо: disabled / toggle_read / toggle_star / open_browser / share. */
     LIST_SWIPE_START("list_swipe_start", SettingType.STRING, "toggle_read", SettingSection.GESTURES),

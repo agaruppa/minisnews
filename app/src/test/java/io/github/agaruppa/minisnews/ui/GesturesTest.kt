@@ -128,5 +128,15 @@ class GesturesTest {
             val action = Gestures.listBottomAction(value)
             assertEquals(value == SwipeValues.DISABLED, action == ListBottomAction.DISABLED)
         }
+        for ((value, label) in Gestures.readerHorizontalOptions) {
+            assertTrue("пустая подпись у варианта $value", label.isNotBlank())
+            val action = Gestures.readerSwipeAction(value)
+            assertEquals(value == SwipeValues.DISABLED, action == ReaderSwipeAction.DISABLED)
+        }
+        for ((value, label) in Gestures.journalHorizontalOptions) {
+            assertTrue("пустая подпись у варианта $value", label.isNotBlank())
+            val action = Gestures.journalHorizontalAction(value)
+            assertEquals(value == SwipeValues.DISABLED, action == JournalHorizontalAction.DISABLED)
+        }
     }
 }

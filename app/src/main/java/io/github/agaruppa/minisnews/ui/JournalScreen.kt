@@ -247,6 +247,40 @@ fun JournalScreen(
         }
     }
 
+    fun onJournalHorizontalSwipe(direction: SwipeDirection) {
+        val value = if (direction == SwipeDirection.LEFT) ui.journalSwipeLeft else ui.journalSwipeRight
+        when (Gestures.journalHorizontalAction(value)) {
+            JournalHorizontalAction.DISABLED -> Unit
+            JournalHorizontalAction.OPEN_DRAWER -> coroutines.launch { drawerState.open() }
+            JournalHorizontalAction.TOGGLE_MENU -> {
+                if (ui.fullscreen) fullscreenMenuOpen = !fullscreenMenuOpen
+                else coroutines.launch { drawerState.open() }
+            }
+            JournalHorizontalAction.NEXT_FEED -> {
+                if (!state.selectNextFeed()) coroutines.launch { snackbar.showSnackbar("Каналов нет") }
+                else coroutines.launch { listState.scrollToItem(0) }
+            }
+            JournalHorizontalAction.PREV_FEED -> {
+                if (!state.selectPreviousFeed()) coroutines.launch { snackbar.showSnackbar("Каналов нет") }
+                else coroutines.launch { listState.scrollToItem(0) }
+            }
+            JournalHorizontalAction.NEXT_FILTER -> {
+                state.cycleFilter(forward = true)
+                coroutines.launch { listState.scrollToItem(0) }
+            }
+            JournalHorizontalAction.PREV_FILTER -> {
+                state.cycleFilter(forward = false)
+                coroutines.launch { listState.scrollToItem(0) }
+            }
+            JournalHorizontalAction.MARK_ALL_READ -> {
+                state.markAllRead()
+                coroutines.launch { snackbar.showSnackbar("Отмечено прочитанным") }
+            }
+            JournalHorizontalAction.OPEN_SEARCH -> onOpenSearch()
+            JournalHorizontalAction.OPEN_SUBSCRIPTIONS -> onOpenSubscriptions()
+        }
+    }
+
     LaunchedEffect(Unit) { state.refreshOnOpen() }
 
     var wasRefreshing by remember { mutableStateOf(false) }
@@ -351,8 +385,10 @@ fun JournalScreen(
         feeds.filter { it.folderId == null || sortedFolders.none { f -> f.id == it.folderId } }
     }
 
+    val rightAction = Gestures.journalHorizontalAction(ui.journalSwipeRight)
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen || rightAction == JournalHorizontalAction.OPEN_DRAWER,
         drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -735,7 +771,13 @@ fun JournalScreen(
                     onRefresh = { state.refreshScope(state.currentScope()) },
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .horizontalSwipe(
+                            key = "journal-horiz-${ui.journalSwipeLeft}-${ui.journalSwipeRight}",
+                            enabled = isMagazine || (Gestures.rowSwipeAction(ui.listSwipeStart) == RowSwipeAction.DISABLED &&
+                                Gestures.rowSwipeAction(ui.listSwipeEnd) == RowSwipeAction.DISABLED),
+                            onSwipe = { onJournalHorizontalSwipe(it) },
+                        ),
                 ) {
                     if (articles.isEmpty()) {
                         JournalEmptyState(
@@ -795,6 +837,7 @@ fun JournalScreen(
                                             onOpenInBrowser = { openInBrowser(row.card) },
                                             onShare = { shareCard(row.card) },
                                             cardSize = ui.cardSize,
+                                            cornerRadiusDp = ui.cardCornerRadius,
                                             shortenTitles = ui.shortenTitles,
                                             showImage = ui.listImages,
                                         )
@@ -818,6 +861,7 @@ fun JournalScreen(
                                             onToggleStar = { state.toggleStar(row.left) },
                                             onOpenInBrowser = { openInBrowser(row.left) },
                                             onShare = { shareCard(row.left) },
+                                            cornerRadiusDp = ui.cardCornerRadius,
                                             shortenTitles = ui.shortenTitles,
                                             showImage = ui.listImages,
                                             modifier = Modifier.weight(1f),
@@ -831,6 +875,7 @@ fun JournalScreen(
                                                 onToggleStar = { state.toggleStar(row.right) },
                                                 onOpenInBrowser = { openInBrowser(row.right) },
                                                 onShare = { shareCard(row.right) },
+                                                cornerRadiusDp = ui.cardCornerRadius,
                                                 shortenTitles = ui.shortenTitles,
                                                 showImage = ui.listImages,
                                                 modifier = Modifier.weight(1f),

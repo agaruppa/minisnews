@@ -228,6 +228,7 @@ fun ArticleHero(
     onShare: () -> Unit,
     showTranslated: Boolean = false,
     cardSize: String = CardSizes.MEDIUM,
+    cornerRadiusDp: Int = 16,
     shortenTitles: Boolean = false,
     showImage: Boolean = true,
     modifier: Modifier = Modifier,
@@ -251,6 +252,7 @@ fun ArticleHero(
             maxTitleLines = if (shortenTitles) 2 else 3,
             onClick = onClick,
             onLongClick = { menu = true },
+            cornerRadiusDp = cornerRadiusDp,
         )
         ArticleQuickMenu(
             expanded = menu,
@@ -274,6 +276,7 @@ fun ArticleGridTile(
     onOpenInBrowser: () -> Unit,
     onShare: () -> Unit,
     showTranslated: Boolean = false,
+    cornerRadiusDp: Int = 16,
     shortenTitles: Boolean = false,
     showImage: Boolean = true,
     modifier: Modifier = Modifier,
@@ -291,6 +294,7 @@ fun ArticleGridTile(
             maxTitleLines = if (shortenTitles) 2 else 4,
             onClick = onClick,
             onLongClick = { menu = true },
+            cornerRadiusDp = cornerRadiusDp,
         )
         ArticleQuickMenu(
             expanded = menu,
