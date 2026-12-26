@@ -92,6 +92,7 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
     var renameFolder by remember { mutableStateOf<FolderEntity?>(null) }
     var deleteFolder by remember { mutableStateOf<FolderEntity?>(null) }
     var quotaFeed by remember { mutableStateOf<FeedEntity?>(null) }
+    var showImportOpml by remember { mutableStateOf(false) }
 
     val openOpml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -101,7 +102,7 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
                         context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                     }.getOrNull()
                 }
-                if (text.isNullOrBlank()) state.say("Не удалось прочитать файл")
+                if (text.isNullOrBlank()) state.say(ImportMessages.readFailed(null))
                 else state.importOpml(text)
             }
         }
@@ -119,6 +120,30 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
                 state.say(if (ok) "OPML сохранён" else "Не удалось сохранить файл")
             }
         }
+    }
+
+    // Импорт OPML: файл через системный пикер или текст из буфера обмена (файл можно
+    // открыть и из файлового менеджера — «Открыть с помощью» → Minis News, см. MainActivity).
+    if (showImportOpml) {
+        AlertDialog(
+            onDismissRequest = { showImportOpml = false },
+            title = { Text("Импорт OPML") },
+            text = { Text("Выберите файл OPML или вставьте текст из буфера обмена. Файл можно открыть и из файлового менеджера: «Открыть с помощью» → Minis News.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showImportOpml = false
+                    openOpml.launch(arrayOf("*/*"))
+                }) { Text("Выбрать файл") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showImportOpml = false
+                    val text = OpmlImport.readClipboard(context)
+                    if (text.isNullOrBlank()) state.say(ImportMessages.noClipboard())
+                    else state.importOpml(text)
+                }) { Text("Вставить из буфера") }
+            },
+        )
     }
 
     LaunchedEffect(message) {
@@ -155,7 +180,7 @@ fun SubscriptionsScreen(app: App, onBack: () -> Unit) {
                                 text = { Text("Импорт OPML") },
                                 onClick = {
                                     menu = false
-                                    openOpml.launch(arrayOf("*/*"))
+                                    showImportOpml = true
                                 },
                             )
                             DropdownMenuItem(

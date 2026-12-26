@@ -115,23 +115,36 @@ class FeedRepository(private val db: AppDatabase) {
 
     // --- OPML ---
 
-    /** Импорт OPML: папки создаются по имени, дубликаты каналов пропускаются. @return сколько добавлено. */
-    suspend fun importOpml(xml: String): Int {
+    /**
+     * Импорт OPML: папки создаются по имени (вложенность — по ближайшему родителю),
+     * дубликаты каналов (уже в подписках или повтор внутри файла) пропускаются.
+     * @return сколько каналов добавлено и сколько пропущено.
+     */
+    suspend fun importOpml(xml: String): OpmlMapper.ImportResult {
         val outlines = Opml.parse(xml)
         var added = 0
+        var skipped = 0
         val folderIds = folderDao.getAll().associate { it.name.lowercase() to it.id }.toMutableMap()
+        val seen = HashSet<String>()
         for (o in outlines) {
             val url = o.xmlUrl.trim()
-            if (url.isEmpty()) continue
-            if (feedDao.idByUrl(url) != null) continue
+            if (url.isEmpty() || !seen.add(url)) {
+                skipped++
+                continue
+            }
+            if (feedDao.idByUrl(url) != null) {
+                skipped++
+                continue
+            }
             var folderId: Long? = null
             o.folder?.takeIf { it.isNotBlank() }?.let { name ->
-                folderId = folderIds[name.lowercase()] ?: addFolder(name).also { folderIds[name.lowercase()] = it }
+                val key = name.lowercase()
+                folderId = folderIds[key] ?: addFolder(name).also { folderIds[key] = it }
             }
             val id = feedDao.insert(FeedEntity(url = url, title = o.title, siteUrl = o.htmlUrl, folderId = folderId))
-            if (id > 0) added++
+            if (id > 0) added++ else skipped++
         }
-        return added
+        return OpmlMapper.ImportResult(added = added, skipped = skipped)
     }
 
     suspend fun exportOpml(): String = OpmlMapper.export(folderDao.getAll(), feedDao.getAll())

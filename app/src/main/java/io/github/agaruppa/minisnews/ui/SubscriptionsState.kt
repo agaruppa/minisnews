@@ -168,12 +168,19 @@ class SubscriptionsState(
         }
     }
 
+    /**
+     * Импорт OPML (файл, буфер обмена, внешний intent): один путь для всех источников.
+     * Текст не похож на OPML — сообщение до разбора; иначе «Добавлено каналов: N, пропущено: M».
+     */
     fun importOpml(xml: String) {
+        val problem = ImportMessages.check(xml)
+        if (problem != null) {
+            _message.value = problem
+            return
+        }
         scope.launch {
             try {
-                val added = repo.importOpml(xml)
-                _message.value = if (added > 0) "Импортировано каналов: $added" else "Новых каналов в файле нет"
-                if (added > 0) refreshManager.refreshAll()
+                _message.value = OpmlImport.importText(repo, refreshManager, xml, scope)
             } catch (e: Exception) {
                 _message.value = "OPML не разобран: ${e.message ?: e.javaClass.simpleName}"
             }

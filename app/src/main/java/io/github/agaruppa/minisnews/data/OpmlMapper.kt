@@ -10,6 +10,13 @@ import io.github.agaruppa.minisnews.parse.Opml
  */
 object OpmlMapper {
 
+    /**
+     * Итог импорта OPML: сколько каналов добавлено и сколько пропущено
+     * (уже были в подписках, повтор внутри файла или пустой xmlUrl).
+     */
+    data class ImportResult(val added: Int, val skipped: Int)
+
+
     /** Каналы и папки → outline'ы с именами папок (для `Opml.export`). */
     fun toOutlines(folders: List<FolderEntity>, feeds: List<FeedEntity>): List<Opml.Outline> {
         val folderNames = folders.associate { it.id to it.name }

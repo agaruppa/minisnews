@@ -23,6 +23,7 @@ import io.github.agaruppa.minisnews.theme.ThemeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -76,6 +77,12 @@ class App : Application() {
 
     /** Долгоживущая область для фоновых работ, не привязанных к экрану. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * Разовые сообщения для общего снэкбара (импорт OPML из внешнего intent, когда
+     * экрана подписок на переднем плане нет). AppNav показывает текст и гасит его.
+     */
+    val uiMessages = MutableStateFlow<String?>(null)
 
     override fun onCreate() {
         super.onCreate()

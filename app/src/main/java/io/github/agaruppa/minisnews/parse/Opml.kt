@@ -20,6 +20,17 @@ object Opml {
         val folder: String?,
     )
 
+    /**
+     * Похож ли текст на OPML: есть тег `<opml` или `<outline` (регистр и пробелы после `<`
+     * не важны). Нужен до разбора, чтобы отличить «не тот файл» от «пустой OPML»:
+     * `parse` на мусоре молча вернёт пустой список.
+     */
+    fun looksLikeOpml(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        val head = text.take(64 * 1024).lowercase()
+        return head.contains("<opml") || head.contains("<outline")
+    }
+
     /** Все каналы из OPML; папка — имя родительского outline. */
     fun parse(xml: String): List<Outline> {
         if (xml.isBlank()) return emptyList()

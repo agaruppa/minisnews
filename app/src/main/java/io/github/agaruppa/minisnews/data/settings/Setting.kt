@@ -222,5 +222,13 @@ enum class Setting(
 
         fun section(section: SettingSection): List<Setting> =
             entries.filter { it.section == section && it.isUserSetting }
+
+        /**
+         * Разделы экрана настроек (первый уровень навигации): все, кроме служебного
+         * [SettingSection.SERVICE]. Порядок — как объявлены в enum. Новый ключ попадает
+         * в свой раздел сам, по полю [Setting.section]; новый раздел — строкой в enum.
+         */
+        fun uiSections(): List<SettingSection> =
+            SettingSection.entries.filter { it != SettingSection.SERVICE }
     }
 }
