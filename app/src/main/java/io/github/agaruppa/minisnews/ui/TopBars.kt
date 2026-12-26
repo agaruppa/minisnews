@@ -1,9 +1,15 @@
 package io.github.agaruppa.minisnews.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Badge
@@ -24,12 +30,40 @@ import io.github.agaruppa.minisnews.ui.theme.Dimensions
  * Общие шапки экранов: одна геометрия и одна типографика на всё приложение.
  *
  * - [MinisRootTopAppBar] — корень вкладки (Журнал / Подписки / Настройки): компактная
- *   шапка фиксированной высоты [Dimensions.TopBarHeight] (60 dp), заголовок и действия.
+ *   шапка контентной высотой [Dimensions.TopBarHeight] (60 dp), заголовок и действия.
  *   Она не сворачивается и не растёт при прокрутке — крупных «медиум»-шапок в приложении
  *   больше нет, поэтому и `nestedScroll` экранам не нужен;
  * - [MinisTopAppBar] — вложенный экран (читалка, раздел настроек) и шапка поиска:
  *   обычная шапка со стрелкой «Назад».
+ *
+ * Высота шапки — это высота её контента: статус-бар добавляется сверху отдельно
+ * ([TopBarContainer]), поэтому 60 dp достаются заголовку, `IconButton` (48 dp) и полю
+ * поиска `OutlinedTextField` (минимум 56 dp) целиком.
  */
+
+/**
+ * Контейнер шапки: сверху отступ системной полосы статуса, под ним — ровно
+ * [Dimensions.TopBarHeight] контента.
+ *
+ * Раньше `Modifier.height(Dimensions.TopBarHeight)` вешался на сам `TopAppBar`, а он внутри
+ * применяет `windowInsetsPadding(TopAppBarDefaults.windowInsets)`: 60 dp включали статус-бар,
+ * и контенту оставалось ~26–36 dp — поле поиска (56 dp) обрезалось, `IconButton` (48 dp) не
+ * влезал. Теперь инсет живёт снаружи, а `TopAppBar` получает `WindowInsets(0, 0, 0, 0)` —
+ * инсет не съедается дважды. Фон контейнера — цвет шапки, чтобы полоса статус-бара
+ * (приложение рисует edge-to-edge) была того же цвета.
+ */
+@Composable
+private fun TopBarContainer(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .height(Dimensions.TopBarHeight),
+    ) {
+        content()
+    }
+}
 
 /** Заголовок шапки: текст и, если есть, счётчик непрочитанных [Badge]. */
 @Composable
@@ -52,37 +86,51 @@ private fun BarTitle(title: String, badgeCount: Int) {
     }
 }
 
-/**
- * Компактная шапка корня вкладки: фиксированная высота 56 dp, заголовок по центру слева,
- * действия справа. [badgeCount] — непрочитанные в журнале (0 — бейджа нет).
- */
+/** Сама шапка: фиксированная высота контейнера, нулевые инсеты, общие цвета. */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MinisTopBar(
+    title: @Composable () -> Unit,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    TopBarContainer {
+        TopAppBar(
+            title = title,
+            navigationIcon = navigationIcon,
+            actions = actions,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            modifier = Modifier.fillMaxWidth(),
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                scrolledContainerColor = MaterialTheme.colorScheme.surface,
+            ),
+        )
+    }
+}
+
+/**
+ * Компактная шапка корня вкладки: контентная высота [Dimensions.TopBarHeight] (60 dp) под
+ * статус-баром, заголовок по центру слева, действия справа. [badgeCount] — непрочитанные
+ * в журнале (0 — бейджа нет).
+ */
 @Composable
 fun MinisRootTopAppBar(
     title: String,
     badgeCount: Int = 0,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    TopAppBar(
-        title = { BarTitle(title, badgeCount) },
-        actions = actions,
-        modifier = Modifier.height(Dimensions.TopBarHeight),
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            scrolledContainerColor = MaterialTheme.colorScheme.surface,
-        ),
-    )
+    MinisTopBar(title = { BarTitle(title, badgeCount) }, actions = actions)
 }
 
 /** Обычная шапка вложенного экрана: стрелка «Назад» слева, если передан [onBack]. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MinisTopAppBar(
     title: @Composable () -> Unit,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    TopAppBar(
+    MinisTopBar(
         title = title,
         navigationIcon = {
             if (onBack != null) {
@@ -92,11 +140,6 @@ fun MinisTopAppBar(
             }
         },
         actions = actions,
-        modifier = Modifier.height(Dimensions.TopBarHeight),
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            scrolledContainerColor = MaterialTheme.colorScheme.surface,
-        ),
     )
 }
 

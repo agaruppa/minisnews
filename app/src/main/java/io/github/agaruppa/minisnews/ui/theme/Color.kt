@@ -50,7 +50,7 @@ fun minisColorScheme(palette: MinisPalette): ColorScheme {
 
     // secondary / tertiary — нейтральные производные primary, без «соседних» оттенков:
     // secondary = primary с насыщенностью ×0.35, tertiary = primary с насыщенностью ×0.5 и
-    // сдвигом оттенка не больше 15°. Контейнеры — слабая примесь primary к поверхности
+    // сдвигом оттенка не больше 12°. Контейнеры — слабая примесь primary к поверхности
     // (10–16 %), чтобы плашки не спорили с акцентом.
     val secondary = desaturate(primary, 0.35f)
     val onSecondary = onPrimary
@@ -203,7 +203,7 @@ private fun fromHsv(hue: Float, saturation: Float, value: Float, alpha: Float): 
     return Color(rgb.first + m, rgb.second + m, rgb.third + m, alpha)
 }
 
-/** Сдвиг оттенка цвета по кругу HSV (для `tertiary` — не больше ±15°). */
+/** Сдвиг оттенка цвета по кругу HSV (для `tertiary` — не больше ±12°). */
 private fun shiftHue(color: Color, degrees: Float): Color {
     val hsv = hsvOf(color)
     return fromHsv(hsv[0] + degrees, hsv[1], hsv[2], color.alpha)
