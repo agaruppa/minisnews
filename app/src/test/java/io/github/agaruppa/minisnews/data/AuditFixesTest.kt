@@ -105,6 +105,10 @@ class AuditFixesTest {
             "не должно быть перехвата всех файлов через mimeType=*/*",
             text.contains("android:mimeType=\"*/*\""),
         )
+        assertTrue(
+            "должен поддерживаться application/octet-stream для .opml файлов",
+            text.contains("android:mimeType=\"application/octet-stream\""),
+        )
     }
 
     @Test

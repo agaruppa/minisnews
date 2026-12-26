@@ -102,16 +102,18 @@ fun SubscriptionsScreen(app: App) {
     var quotaFeed by remember { mutableStateOf<FeedEntity?>(null) }
     var showImportOpml by remember { mutableStateOf(false) }
 
-    val openOpml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    val openOpml = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            scope.launch {
-                val text = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    }.getOrNull()
+            app.appScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    OpmlImport.read(app, OpmlImport.Payload(uri = uri))
                 }
-                if (text.isNullOrBlank()) state.say(ImportMessages.readFailed(null))
-                else state.importOpml(text)
+                val xml = res.getOrNull()
+                if (xml == null) {
+                    state.say(ImportMessages.readFailed(res.exceptionOrNull()?.message))
+                } else {
+                    state.importOpml(xml)
+                }
             }
         }
     }
@@ -140,7 +142,7 @@ fun SubscriptionsScreen(app: App) {
             confirmButton = {
                 TextButton(onClick = {
                     showImportOpml = false
-                    openOpml.launch(arrayOf("*/*"))
+                    openOpml.launch("*/*")
                 }) { Text("Выбрать файл") }
             },
             dismissButton = {
@@ -199,6 +201,13 @@ fun SubscriptionsScreen(app: App) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Импорт OPML") },
+                                onClick = {
+                                    menu = false
+                                    showImportOpml = true
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Экспорт OPML") },
                                 enabled = feeds.isNotEmpty(),

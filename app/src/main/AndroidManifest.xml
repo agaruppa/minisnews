@@ -31,16 +31,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- «Открыть с помощью» для OPML: только OPML/XML/текст (без */*, чтобы не лезть в PDF/фото/видео). -->
+            <!-- «Открыть с помощью» для OPML: Android не знает расширение .opml и отдаёт
+                 его как application/octet-stream, поэтому включаем octet-stream (фото/видео/PDF/APK
+                 имеют свои MIME-типы и сюда не попадают). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="text/x-opml" />
+                <data android:mimeType="text/x-opml+xml" />
+                <data android:mimeType="application/x-opml" />
                 <data android:mimeType="application/xml" />
                 <data android:mimeType="text/xml" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
             <!-- «Поделиться» OPML-файлом или его текстом из другого приложения. -->
@@ -48,9 +53,12 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/x-opml" />
+                <data android:mimeType="text/x-opml+xml" />
+                <data android:mimeType="application/x-opml" />
                 <data android:mimeType="text/xml" />
                 <data android:mimeType="application/xml" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
 
