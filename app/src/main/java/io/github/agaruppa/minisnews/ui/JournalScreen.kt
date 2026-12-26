@@ -69,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -287,8 +288,7 @@ fun JournalScreen(
     LaunchedEffect(refresh.running, refresh.failures) {
         if (wasRefreshing && !refresh.running && refresh.failures > 0) {
             val result = snackbar.showSnackbar(
-                message = if (refresh.failures == 1) "Канал не обновился"
-                else "Не обновились каналы: ${refresh.failures}",
+                message = formatRefreshFailure(refresh.failedFeeds, refresh.failures),
                 actionLabel = "Повторить",
                 withDismissAction = true,
             )
@@ -372,6 +372,57 @@ fun JournalScreen(
     LaunchedEffect(nearEnd, articles.size) {
         if (nearEnd && articles.isNotEmpty() && articles.size >= query.limit) state.loadMore()
     }
+
+    // Отмечать прочитанным при прокрутке:
+    // в режимах «Все» и «Звёзды» пишем сразу; в «Непрочитанные» откладываем запись до ухода
+    // с экрана / смены фильтра / конца списка, но сразу приглушаем карточки, чтобы список не прыгал.
+    var maxPassedIndex by remember(query.filter, query.feedId, query.folderId, isMagazine) { mutableStateOf(0) }
+    var pendingScrollRead by remember(query.filter, query.feedId, query.folderId) { mutableStateOf<Set<Long>>(emptySet()) }
+
+    DisposableEffect(query.filter, query.feedId, query.folderId) {
+        onDispose {
+            if (pendingScrollRead.isNotEmpty()) {
+                state.markReadBatch(pendingScrollRead)
+            }
+        }
+    }
+
+    LaunchedEffect(listState.firstVisibleItemIndex, ui.markReadOnScroll, isMagazine, articles.size) {
+        if (!ui.markReadOnScroll) return@LaunchedEffect
+        val firstVis = listState.firstVisibleItemIndex
+        if (firstVis <= maxPassedIndex) return@LaunchedEffect
+        val newlyPassed = ArrayList<Long>()
+        if (isMagazine) {
+            val end = firstVis.coerceAtMost(magazineRows.size)
+            for (idx in maxPassedIndex until end) {
+                when (val r = magazineRows[idx]) {
+                    is MagazineRow.Hero -> if (!r.card.isRead) newlyPassed.add(r.card.id)
+                    is MagazineRow.Pair -> {
+                        if (!r.left.isRead) newlyPassed.add(r.left.id)
+                        r.right?.let { if (!it.isRead) newlyPassed.add(it.id) }
+                    }
+                    is MagazineRow.FeedHeader -> Unit
+                }
+            }
+        } else {
+            val end = firstVis.coerceAtMost(classicRows.size)
+            for (idx in maxPassedIndex until end) {
+                val r = classicRows[idx]
+                if (r is JournalRow.Card && !r.card.isRead) newlyPassed.add(r.card.id)
+            }
+        }
+        maxPassedIndex = firstVis
+        if (newlyPassed.isNotEmpty()) {
+            if (query.filter == JournalFilter.UNREAD) {
+                pendingScrollRead = pendingScrollRead + newlyPassed
+            } else {
+                state.markReadBatch(newlyPassed)
+            }
+        }
+    }
+
+    fun effectiveCard(card: ArticleCard): ArticleCard =
+        if (!card.isRead && card.id in pendingScrollRead) card.copy(isRead = true) else card
 
     val screenTitle = when {
         query.feedId != null -> feeds.firstOrNull { it.id == query.feedId }
@@ -768,7 +819,14 @@ fun JournalScreen(
 
                 PullToRefreshBox(
                     isRefreshing = refresh.running,
-                    onRefresh = { state.refreshScope(state.currentScope()) },
+                    onRefresh = {
+                        if (pendingScrollRead.isNotEmpty()) {
+                            state.markReadBatch(pendingScrollRead)
+                            pendingScrollRead = emptySet()
+                            maxPassedIndex = 0
+                        }
+                        state.refreshScope(state.currentScope())
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -829,7 +887,7 @@ fun JournalScreen(
                                             ),
                                     ) {
                                         ArticleHero(
-                                            card = row.card,
+                                            card = effectiveCard(row.card),
                                             showTranslated = titlesOn && row.card.translatedLang == targetLang,
                                             onClick = { onOpenArticle(row.card.id) },
                                             onToggleRead = { state.toggleRead(row.card) },
@@ -854,7 +912,7 @@ fun JournalScreen(
                                         horizontalArrangement = Arrangement.spacedBy(Dimensions.GridGap),
                                     ) {
                                         ArticleGridTile(
-                                            card = row.left,
+                                            card = effectiveCard(row.left),
                                             showTranslated = titlesOn && row.left.translatedLang == targetLang,
                                             onClick = { onOpenArticle(row.left.id) },
                                             onToggleRead = { state.toggleRead(row.left) },
@@ -868,7 +926,7 @@ fun JournalScreen(
                                         )
                                         if (row.right != null) {
                                             ArticleGridTile(
-                                                card = row.right,
+                                                card = effectiveCard(row.right),
                                                 showTranslated = titlesOn && row.right.translatedLang == targetLang,
                                                 onClick = { onOpenArticle(row.right.id) },
                                                 onToggleRead = { state.toggleRead(row.right) },
@@ -937,7 +995,7 @@ fun JournalScreen(
                                             onAction = { onRowSwipe(row.card, it) },
                                         ) {
                                             ArticleRow(
-                                                card = row.card,
+                                                card = effectiveCard(row.card),
                                                 showTranslated = titlesOn && row.card.translatedLang == targetLang,
                                                 onClick = { onOpenArticle(row.card.id) },
                                                 onToggleRead = { state.toggleRead(row.card) },
@@ -1201,5 +1259,17 @@ private fun JournalEmptyState(
             onAction = onRefresh,
             modifier = modifier,
         )
+    }
+}
+
+/** Текст ошибки обновления с точными названиями не обновившихся каналов. */
+internal fun formatRefreshFailure(failedFeeds: List<String>, failures: Int): String {
+    val names = failedFeeds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    return when {
+        names.size == 1 -> "Не обновился: ${names.first()}"
+        names.size in 2..3 -> "Не обновились: ${names.joinToString(", ")}"
+        names.size > 3 -> "Не обновились: ${names.take(2).joinToString(", ")} и ещё ${names.size - 2}"
+        failures == 1 -> "Канал не обновился"
+        else -> "Не обновились каналы: $failures"
     }
 }

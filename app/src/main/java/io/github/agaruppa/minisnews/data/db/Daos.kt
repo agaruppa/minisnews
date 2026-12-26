@@ -223,6 +223,10 @@ interface ArticleDao {
     @Query("SELECT COUNT(*) FROM articles WHERE is_read = 0")
     fun observeUnreadTotal(): Flow<Int>
 
+    /** Пакетная отметка «прочитано» (для отметки при прокрутке). */
+    @Query("UPDATE articles SET is_read = 1, read_at = :at WHERE id IN (:ids) AND is_read = 0")
+    suspend fun markReadByIds(ids: List<Long>, at: Long): Int
+
     /** «Прочитать всё» в текущем фильтре. */
     @Query(
         """

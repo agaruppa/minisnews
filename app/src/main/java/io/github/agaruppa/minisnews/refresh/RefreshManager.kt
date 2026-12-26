@@ -29,6 +29,8 @@ data class RefreshState(
     val notModified: Int = 0,
     val failures: Int = 0,
     val currentFeed: String? = null,
+    /** Названия каналов, которые не удалось обновить в текущем проходе. */
+    val failedFeeds: List<String> = emptyList(),
 )
 
 /** Итог обновления одного канала. */
@@ -36,6 +38,7 @@ private data class FeedOutcome(
     val added: Int = 0,
     val notModified: Boolean = false,
     val failed: Boolean = false,
+    val failedLabel: String? = null,
 )
 
 /**
@@ -103,6 +106,11 @@ class RefreshManager(
                                     newArticles = it.newArticles + outcome.added,
                                     notModified = it.notModified + if (outcome.notModified) 1 else 0,
                                     failures = it.failures + if (outcome.failed) 1 else 0,
+                                    failedFeeds = if (outcome.failed && !outcome.failedLabel.isNullOrBlank()) {
+                                        it.failedFeeds + outcome.failedLabel
+                                    } else {
+                                        it.failedFeeds
+                                    },
                                 )
                             }
                         }
@@ -147,6 +155,11 @@ class RefreshManager(
                     notModified = if (outcome.notModified) 1 else 0,
                     failures = if (outcome.failed) 1 else 0,
                     currentFeed = null,
+                    failedFeeds = if (outcome.failed && !outcome.failedLabel.isNullOrBlank()) {
+                        listOf(outcome.failedLabel)
+                    } else {
+                        emptyList()
+                    },
                 )
             }
             runAfterRefresh()
@@ -158,6 +171,9 @@ class RefreshManager(
 
     /** Загрузка и разбор одного канала. Отмена корутины — не ошибка канала. */
     private suspend fun fetchOne(feed: FeedEntity): FeedOutcome {
+        val label = feed.title?.takeIf { it.isNotBlank() }
+            ?: runCatching { java.net.URI(feed.url).host?.removePrefix("www.") }.getOrNull()
+            ?: feed.url
         val result = try {
             withContext(Dispatchers.IO) { fetcher.fetch(feed.url, feed.etag, feed.lastModified) }
         } catch (e: CancellationException) {
@@ -168,7 +184,7 @@ class RefreshManager(
         return when (result) {
             is FeedFetcher.FetchResult.Failure -> {
                 repository.markError(feed.id, result.message)
-                FeedOutcome(failed = true)
+                FeedOutcome(failed = true, failedLabel = label)
             }
 
             is FeedFetcher.FetchResult.NotModified -> {
@@ -193,10 +209,10 @@ class RefreshManager(
                     throw e
                 } catch (e: FeedParseException) {
                     repository.markError(feed.id, e.message ?: "Разбор не удался")
-                    FeedOutcome(failed = true)
+                    FeedOutcome(failed = true, failedLabel = label)
                 } catch (e: Exception) {
                     repository.markError(feed.id, e.message ?: e.javaClass.simpleName)
-                    FeedOutcome(failed = true)
+                    FeedOutcome(failed = true, failedLabel = label)
                 }
             }
         }

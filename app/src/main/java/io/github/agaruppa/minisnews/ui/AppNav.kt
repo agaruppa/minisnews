@@ -10,16 +10,30 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +41,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
@@ -114,23 +131,12 @@ fun AppNav(app: App) {
         stack = if (stack.size > 1) stack.dropLast(1) else listOf(Screen.Journal)
     }
 
-    // Единственный SnackbarHost приложения живёт в этом Scaffold; на главном экране журнала
-    // приподнят над плавающей нижней капсулой, чтобы не перекрывать её.
+    // Единственный SnackbarHost приложения: компактный тёмный плавающий баннер сверху,
+    // не перекрывающий контент, нижнюю капсулу и левую кнопку полноэкранного режима.
     CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = {
-                SnackbarHost(
-                    hostState = snackbar,
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(
-                            bottom = if (current == Screen.Journal) Dimensions.FloatingSnackbarBottom
-                            else Dimensions.Gap,
-                        ),
-                )
-            },
         ) { padding ->
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                 AnimatedContent(
@@ -196,6 +202,67 @@ fun AppNav(app: App) {
                             section = screen.section,
                             onBack = pop,
                         )
+                    }
+                }
+
+                SnackbarHost(
+                    hostState = snackbar,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .then(if (settings.fullscreen) Modifier else Modifier.statusBarsPadding())
+                        .padding(horizontal = Dimensions.GridEdge, vertical = Dimensions.Gap),
+                ) { data ->
+                    val scheme = MaterialTheme.colorScheme
+                    Surface(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = scheme.surfaceContainerHighest.copy(alpha = 0.96f),
+                        border = BorderStroke(Dimensions.Divider, scheme.outlineVariant.copy(alpha = 0.45f)),
+                        shadowElevation = Dimensions.FloatingBarElevation,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = Dimensions.Screen,
+                                    end = Dimensions.Gap,
+                                    top = Dimensions.Gap,
+                                    bottom = Dimensions.Gap,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = data.visuals.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            data.visuals.actionLabel?.let { label ->
+                                Spacer(Modifier.width(Dimensions.Gap))
+                                TextButton(onClick = { data.performAction() }) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.primary,
+                                    )
+                                }
+                            }
+                            if (data.visuals.withDismissAction) {
+                                IconButton(
+                                    onClick = { data.dismiss() },
+                                    modifier = Modifier.size(Dimensions.IconBadge),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Закрыть",
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

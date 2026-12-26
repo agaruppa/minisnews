@@ -288,8 +288,9 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
         if (!refresh.running && refresh.failures > 0 && refresh.failures != reportedFailures) {
             reportedFailures = refresh.failures
             val result = snackbar.showSnackbar(
-                message = "Не обновились каналы: ${refresh.failures}",
+                message = formatRefreshFailure(refresh.failedFeeds, refresh.failures),
                 actionLabel = "Повторить",
+                withDismissAction = true,
             )
             if (result == SnackbarResult.ActionPerformed) state.refreshAll()
         }

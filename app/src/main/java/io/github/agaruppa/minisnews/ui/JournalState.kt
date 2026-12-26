@@ -249,6 +249,13 @@ class JournalState(
         scope.launch { repo.setRead(card.id, !card.isRead) }
     }
 
+    /** Пакетная отметка «прочитано» (для отметки при прокрутке). */
+    fun markReadBatch(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        val copy = ids.toList()
+        scope.launch { repo.markReadBatch(copy) }
+    }
+
     fun toggleStar(card: ArticleCard) {
         scope.launch { repo.setStarred(card.id, !card.isStarred) }
     }

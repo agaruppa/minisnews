@@ -299,6 +299,14 @@ class FeedRepository(private val db: AppDatabase) {
         }
     }
 
+    /** Пакетная отметка статей прочитанными (при прокрутке). */
+    suspend fun markReadBatch(ids: Collection<Long>, now: Long = System.currentTimeMillis()) {
+        if (ids.isEmpty()) return
+        for (chunk in ids.distinct().chunked(SQLITE_BIND_CHUNK)) {
+            articleDao.markReadByIds(chunk, now)
+        }
+    }
+
     /** Статьи без перевода — для фонового прохода после обновления (5.6). */
     suspend fun untranslated(limit: Int): List<ArticleEntity> = articleDao.untranslated(limit)
 

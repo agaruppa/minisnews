@@ -50,6 +50,8 @@ data class AppSettings(
     val unreadBadgeFeeds: Boolean = true,
     /** Показывать по умолчанию только непрочитанные. */
     val showUnreadOnly: Boolean = false,
+    /** Отмечать статьи прочитанными при прокрутке вверх за экран. */
+    val markReadOnScroll: Boolean = false,
     /** small — мелкие, medium — обычные, large — крупные. */
     val cardSize: String = "medium",
     /** Скругление углов карточек в журнальной сетке, dp (0…24). */
@@ -141,6 +143,7 @@ data class AppSettings(
             unreadBadgeFolders = p.bool(Setting.UNREAD_BADGE_FOLDERS),
             unreadBadgeFeeds = p.bool(Setting.UNREAD_BADGE_FEEDS),
             showUnreadOnly = p.bool(Setting.SHOW_UNREAD_ONLY),
+            markReadOnScroll = p.bool(Setting.MARK_READ_ON_SCROLL),
             cardSize = p.string(Setting.CARD_SIZE),
             cardCornerRadius = p.int(Setting.CARD_CORNER_RADIUS),
             listImages = p.bool(Setting.LIST_IMAGES),
@@ -269,6 +272,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setUnreadBadgeFeeds(enabled: Boolean) = put(Setting.UNREAD_BADGE_FEEDS, enabled)
 
     suspend fun setShowUnreadOnly(enabled: Boolean) = put(Setting.SHOW_UNREAD_ONLY, enabled)
+
+    suspend fun setMarkReadOnScroll(enabled: Boolean) = put(Setting.MARK_READ_ON_SCROLL, enabled)
 
     suspend fun setCardSize(size: String) = put(Setting.CARD_SIZE, size)
 

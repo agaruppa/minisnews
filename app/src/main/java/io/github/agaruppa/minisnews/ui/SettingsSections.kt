@@ -381,6 +381,12 @@ internal fun ListSettingsSection(
         checked = settings.showUnreadOnly,
         onChange = { v -> scope.launch { app.settings.setShowUnreadOnly(v) } },
     )
+    SwitchRow(
+        title = "Отмечать прочитанным при прокрутке",
+        subtitle = "Прокрученные за верхний край статьи автоматически отмечаются прочитанными",
+        checked = settings.markReadOnScroll,
+        onChange = { v -> scope.launch { app.settings.setMarkReadOnScroll(v) } },
+    )
     ChoiceRow(
         title = "Лимит статей за обновление",
         subtitle = "Сколько записей брать с одного канала за раз",

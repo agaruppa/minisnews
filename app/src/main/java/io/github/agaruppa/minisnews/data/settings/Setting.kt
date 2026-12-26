@@ -77,6 +77,8 @@ enum class Setting(
     UNREAD_BADGE_FEEDS("unread_badge_feeds", SettingType.BOOL, true, SettingSection.LIST),
     /** Показывать только непрочитанные по умолчанию (фильтр «Непрочитанные» при старте). */
     SHOW_UNREAD_ONLY("show_unread_only", SettingType.BOOL, false, SettingSection.LIST),
+    /** Автоматически отмечать статьи прочитанными при прокрутке за верхний край экрана. */
+    MARK_READ_ON_SCROLL("mark_read_on_scroll", SettingType.BOOL, false, SettingSection.LIST),
 
     /** Размер карточек: small — мелкие, medium — обычные, large — крупные. */
     CARD_SIZE("card_size", SettingType.STRING, "medium", SettingSection.LIST),

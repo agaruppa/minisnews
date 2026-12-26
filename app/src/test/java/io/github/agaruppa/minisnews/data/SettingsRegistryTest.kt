@@ -59,6 +59,7 @@ class SettingsRegistryTest {
         Setting.UNREAD_BADGE_FOLDERS to { s: AppSettings -> s.unreadBadgeFolders },
         Setting.UNREAD_BADGE_FEEDS to { s: AppSettings -> s.unreadBadgeFeeds },
         Setting.SHOW_UNREAD_ONLY to { s: AppSettings -> s.showUnreadOnly },
+        Setting.MARK_READ_ON_SCROLL to { s: AppSettings -> s.markReadOnScroll },
         Setting.CARD_SIZE to { s: AppSettings -> s.cardSize },
         Setting.CARD_CORNER_RADIUS to { s: AppSettings -> s.cardCornerRadius },
         Setting.LIST_IMAGES to { s: AppSettings -> s.listImages },
