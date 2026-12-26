@@ -2,27 +2,16 @@ package io.github.agaruppa.minisnews.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.BackupCodec
 import io.github.agaruppa.minisnews.data.BackupResult
-import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -31,17 +20,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Раздел «Бэкап» (5.8, этап 6b): экспорт настроек в JSON через SAF и импорт с
- * подтверждением. Секреты (ключ ИИ) и служебные ключи в файл не пишутся и при импорте
- * игнорируются — это гарантирует [BackupCodec] по реестру настроек.
- */
+/** Раздел «Бэкап» в стиле Minis Launcher: действия-строки и шторка подтверждения. */
 @Composable
 internal fun BackupSection(app: App, snackbar: SnackbarHostState, scope: CoroutineScope) {
     val context = LocalContext.current
     var pending by remember { mutableStateOf<BackupResult?>(null) }
 
-    // Экспорт: системный диалог «Сохранить как» с готовым именем файла.
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -65,7 +49,6 @@ internal fun BackupSection(app: App, snackbar: SnackbarHostState, scope: Corouti
         }
     }
 
-    // Импорт: выбор файла, разбор, затем подтверждение с итогом.
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -92,56 +75,46 @@ internal fun BackupSection(app: App, snackbar: SnackbarHostState, scope: Corouti
         }
     }
 
-    Text(
-        text = "В файл попадают только обычные настройки. Ключ ИИ и служебные данные " +
-            "(тема лончера, счётчики перевода) не сохраняются и при импорте игнорируются.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
+    SectionTitle("Резервная копия настроек")
+    SettingsHintText(
+        "В файл попадают только пользовательские настройки. Ключ ИИ и служебные данные устройства не сохраняются и при импорте игнорируются."
     )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
-        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-    ) {
-        OutlinedButton(onClick = {
+    SettingsActionRow(
+        title = "Экспортировать настройки",
+        subtitle = "Сохранить JSON-файл со всеми параметрами",
+        onClick = {
             val at = OffsetDateTime.now().truncatedTo(ChronoUnit.MINUTES)
             exportLauncher.launch(BackupCodec.fileName(at))
-        }) { Text("Экспортировать настройки…") }
-        OutlinedButton(onClick = {
+        },
+    )
+    SettingsActionRow(
+        title = "Импортировать настройки",
+        subtitle = "Восстановить параметры из ранее сохранённого JSON",
+        onClick = {
             importLauncher.launch(
                 arrayOf("application/json", "text/plain", "application/octet-stream")
             )
-        }) { Text("Импортировать…") }
-    }
+        },
+    )
 
     val result = pending
     if (result != null) {
-        AlertDialog(
-            onDismissRequest = { pending = null },
-            title = { Text("Импортировать настройки?") },
-            text = {
-                Text(
-                    buildString {
-                        append("Файл: ${result.exportedAt ?: "без даты"}.\n")
-                        append("Будет применено настроек: ${result.applied.size}, ")
-                        append("пропущено: ${result.skipped.size}.\n")
-                        append("Текущие значения этих настроек будут заменены.")
-                    }
-                )
+        MinisConfirmSheet(
+            title = "Импортировать настройки?",
+            message = buildString {
+                append("Файл: ${result.exportedAt ?: "без даты"}.\n")
+                append("Будет применено настроек: ${result.applied.size}, пропущено: ${result.skipped.size}.\n")
+                append("Текущие значения этих настроек будут заменены.")
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    pending = null
-                    scope.launch {
-                        val applied = app.settings.applyBackup(result)
-                        snackbar.showSnackbar(
-                            "Импортировано настроек: $applied, пропущено: ${result.skipped.size}"
-                        )
-                    }
-                }) { Text("Импортировать") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pending = null }) { Text("Отмена") }
+            confirmLabel = "Импортировать",
+            onDismiss = { pending = null },
+            onConfirm = {
+                scope.launch {
+                    val applied = app.settings.applyBackup(result)
+                    snackbar.showSnackbar(
+                        "Импортировано настроек: $applied, пропущено: ${result.skipped.size}"
+                    )
+                }
             },
         )
     }

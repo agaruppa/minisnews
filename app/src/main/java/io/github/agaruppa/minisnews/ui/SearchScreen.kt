@@ -24,20 +24,23 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -291,17 +294,30 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: (() -> Unit)? 
 
     // --- панель фильтров ---
     if (showFilters) {
+        val scheme = MaterialTheme.colorScheme
         ModalBottomSheet(
             onDismissRequest = { showFilters = false },
-            sheetState = rememberModalBottomSheetState(),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(
+                topStart = Dimensions.CornerExtraLarge,
+                topEnd = Dimensions.CornerExtraLarge,
+            ),
+            containerColor = scheme.surfaceContainerLow,
+            dragHandle = { BottomSheetDefaults.DragHandle() },
         ) {
-            // Лист прокручивается: каналов и папок может быть много.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(bottom = Dimensions.ScreenWide),
             ) {
+                Text(
+                    text = "Фильтры поиска",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    modifier = Modifier.padding(horizontal = Dimensions.SheetPad, vertical = Dimensions.Gap),
+                )
                 ChoiceRow(
                     title = "Канал",
                     options = listOf("" to "Все") + feeds.map { it.id.toString() to (it.title ?: it.url) },
@@ -322,54 +338,47 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: (() -> Unit)? 
                         filters = filters.copy(periodDays = v.toIntOrNull() ?: SearchPeriod.ANY)
                     },
                 )
+                SwitchRow(
+                    title = "Только звёзды",
+                    checked = filters.starredOnly,
+                    onChange = { filters = filters.copy(starredOnly = it) },
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = Dimensions.SheetPad, vertical = Dimensions.CardPadding),
+                    horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
                 ) {
-                    Text("Только звёзды", modifier = Modifier.weight(1f))
-                    FilterChip(
-                        selected = filters.starredOnly,
-                        onClick = { filters = filters.copy(starredOnly = !filters.starredOnly) },
-                        label = { Text(if (filters.starredOnly) "Да" else "Нет") },
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = { filters = SearchQuery() }) { Text("Сбросить фильтры") }
-                    TextButton(onClick = { showFilters = false }) { Text("Готово") }
+                    FilledTonalButton(
+                        onClick = { filters = SearchQuery() },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = Dimensions.Touch),
+                    ) { Text("Сбросить") }
+                    Button(
+                        onClick = { showFilters = false },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = Dimensions.Touch),
+                    ) { Text("Готово") }
                 }
             }
         }
     }
 
-    // --- диалог «Сохранить поиск» ---
+    // --- шторка «Сохранить поиск» ---
     if (saveDialog) {
-        var name by remember { mutableStateOf(SavedSearchNaming.suggest(active)) }
-        AlertDialog(
-            onDismissRequest = { saveDialog = false },
-            title = { Text("Сохранить поиск") },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Название") },
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    saveDialog = false
-                    scope.launch { app.savedSearches.save(name, active) }
-                }) { Text("Сохранить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { saveDialog = false }) { Text("Отмена") }
+        MinisInputSheet(
+            title = "Сохранить поиск",
+            label = "Название",
+            initial = SavedSearchNaming.suggest(active),
+            confirmLabel = "Сохранить",
+            onDismiss = { saveDialog = false },
+            onConfirm = { name ->
+                saveDialog = false
+                scope.launch { app.savedSearches.save(name, active) }
             },
         )
     }
@@ -396,29 +405,18 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: (() -> Unit)? 
         )
     }
 
-    // --- диалог «Переименовать» ---
+    // --- шторка «Переименовать» ---
     renameTarget?.let { target ->
-        var name by remember(target.id) { mutableStateOf(target.name) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            title = { Text("Переименовать поиск") },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Название") },
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val t = target
-                    renameTarget = null
-                    scope.launch { app.savedSearches.rename(t.id, name) }
-                }) { Text("Сохранить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text("Отмена") }
+        MinisInputSheet(
+            title = "Переименовать поиск",
+            label = "Название",
+            initial = target.name,
+            confirmLabel = "Сохранить",
+            onDismiss = { renameTarget = null },
+            onConfirm = { name ->
+                val t = target
+                renameTarget = null
+                scope.launch { app.savedSearches.rename(t.id, name) }
             },
         )
     }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -30,14 +31,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -212,38 +211,60 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
         )
     }
     sheetFeed?.let { feed ->
-        MinisActionSheet(
-            title = feed.title?.takeIf { it.isNotBlank() } ?: feed.url,
-            subtitle = feed.url,
-            onDismiss = { sheetFeed = null },
-            actions = listOf(
+        val actions = buildList {
+            add(
                 SheetAction(
                     title = "Обновить канал",
                     icon = Icons.Default.Refresh,
                     onClick = { state.refreshFeed(feed) },
-                ),
+                )
+            )
+            if (feed.folderId != null) {
+                add(
+                    SheetAction(
+                        title = "Убрать из категории",
+                        subtitle = "Канал останется в «Без папки»",
+                        icon = Icons.Default.Clear,
+                        onClick = { state.moveFeed(feed, null) },
+                    )
+                )
+            }
+            add(
                 SheetAction(
-                    title = "Перенести в папку",
+                    title = "Перенести в категорию",
                     icon = Icons.AutoMirrored.Filled.ArrowForward,
                     onClick = { moveFeed = feed },
-                ),
+                )
+            )
+            add(
                 SheetAction(
                     title = "Квота в день…",
                     icon = Icons.Default.Settings,
                     onClick = { quotaFeed = feed },
-                ),
+                )
+            )
+            add(
                 SheetAction(
                     title = "Переименовать",
                     icon = Icons.Default.Edit,
                     onClick = { renameFeed = feed },
-                ),
+                )
+            )
+            add(
                 SheetAction(
                     title = "Удалить канал",
+                    subtitle = "Отписаться и удалить статьи этого канала",
                     icon = Icons.Default.Delete,
                     destructive = true,
                     onClick = { deleteFeed = feed },
-                ),
-            ),
+                )
+            )
+        }
+        MinisActionSheet(
+            title = feed.title?.takeIf { it.isNotBlank() } ?: feed.url,
+            subtitle = feed.url,
+            onDismiss = { sheetFeed = null },
+            actions = actions,
         )
     }
 
@@ -504,35 +525,23 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
         )
     }
     deleteFeed?.let { feed ->
-        AlertDialog(
-            onDismissRequest = { deleteFeed = null },
-            title = { Text("Удалить канал?") },
-            text = { Text("«${feed.title ?: feed.url}» и все его статьи будут удалены.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteFeed = null
-                    state.deleteFeed(feed)
-                }) { Text("Удалить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteFeed = null }) { Text("Отмена") }
-            },
+        MinisConfirmSheet(
+            title = "Удалить канал?",
+            message = "«${feed.title ?: feed.url}» и все его статьи будут удалены.",
+            confirmLabel = "Удалить",
+            destructive = true,
+            onDismiss = { deleteFeed = null },
+            onConfirm = { state.deleteFeed(feed) },
         )
     }
     deleteFolder?.let { folder ->
-        AlertDialog(
-            onDismissRequest = { deleteFolder = null },
-            title = { Text("Удалить папку «${folder.name}»?") },
-            text = { Text("Каналы останутся, но будут без папки.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteFolder = null
-                    state.deleteFolder(folder)
-                }) { Text("Удалить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteFolder = null }) { Text("Отмена") }
-            },
+        MinisConfirmSheet(
+            title = "Удалить папку «${folder.name}»?",
+            message = "Каналы останутся, но будут без категории.",
+            confirmLabel = "Удалить",
+            destructive = true,
+            onDismiss = { deleteFolder = null },
+            onConfirm = { state.deleteFolder(folder) },
         )
     }
 }
@@ -626,24 +635,13 @@ private fun TextInputDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var value by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                label = { Text(label) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(value) }, enabled = value.isNotBlank() && enabled) { Text(confirm) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        },
+    MinisInputSheet(
+        title = title,
+        label = label,
+        initial = initial,
+        confirmLabel = confirm,
+        enabled = enabled,
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
     )
 }

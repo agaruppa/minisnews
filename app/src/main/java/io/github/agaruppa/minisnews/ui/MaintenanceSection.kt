@@ -7,15 +7,25 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.MarkdownExport
@@ -36,9 +47,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Раздел «Очистка статей» / обслуживание (5.5, этап 6b): автоудаление старых статей,
- * ручная очистка, размер хранилища, очистка кэшей переводов и картинок.
+ * Раздел «Очистка статей» / обслуживание в стиле Minis Launcher:
+ * автоудаление, ручная очистка через шторку, размер хранилища, кэш и экспорт в Markdown.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MaintenanceSection(
     app: App,
@@ -50,14 +62,11 @@ internal fun MaintenanceSection(
     var showCleanup by remember { mutableStateOf(false) }
     var cleanupDays by remember { mutableStateOf(settings.autoDeleteDays.toString()) }
     var reload by remember { mutableStateOf(0) }
-    // Папка SAF для экспорта в Markdown (3.1, этап 6c): служебный ключ устройства.
     var mdFolder by remember { mutableStateOf("") }
     val context = LocalContext.current
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             scope.launch {
-                // Доступ к папке сохраняем на будущее: экспорт пойдёт и после перезапуска.
-                // Вызов системы — на IO, не на главном потоке.
                 withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.takePersistableUriPermission(
@@ -73,12 +82,12 @@ internal fun MaintenanceSection(
         }
     }
 
-    // Размер хранилища пересчитывается при входе в раздел и после каждой операции.
     LaunchedEffect(reload) {
         stats = runCatching { app.maintenance.storageStats() }.getOrDefault(StorageStats())
         mdFolder = runCatching { app.settings.markdownExportFolder() }.getOrDefault("")
     }
 
+    SectionTitle("Автоудаление")
     SwitchRow(
         title = "Автоудалять старые статьи",
         subtitle = "Чистка в конце обновления лент, без фонового воркера",
@@ -98,151 +107,184 @@ internal fun MaintenanceSection(
     )
     ChoiceRow(
         title = "Хранить статьи, дней",
-        subtitle = "Статьи старше этого срока удаляются вместе с текстом и кэшем перевода",
-        options = listOf("7" to "7", "30" to "30", "90" to "90", "180" to "180"),
+        subtitle = "Старше срока удаляются вместе с текстом и переводами",
+        options = listOf("7" to "7 дней", "30" to "30 дней", "90" to "90 дней", "180" to "180 дней"),
         selected = settings.autoDeleteDays.toString(),
         onSelect = { v -> scope.launch { app.settings.setAutoDeleteDays(v.toIntOrNull() ?: 30) } },
     )
-
-    OutlinedButton(
+    SettingsActionRow(
+        title = "Удалить старые статьи сейчас",
+        subtitle = "Выбрать порог в днях и очистить базу вручную",
+        destructive = true,
         onClick = { showCleanup = true },
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
-    ) {
-        Text("Удалить старые статьи сейчас…")
-    }
-
-    Text(
-        text = "Размер хранилища",
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(start = Dimensions.Screen, top = Dimensions.CardPadding, bottom = Dimensions.GapHalf),
-    )
-    Text(
-        text = StorageFormat.summary(stats),
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
 
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
-        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-    ) {
-        OutlinedButton(onClick = {
+    Spacer(Modifier.height(Dimensions.Gap))
+    SectionTitle("Хранилище и кэш")
+    SettingsHintText(StorageFormat.summary(stats))
+    SettingsActionRow(
+        title = "Очистить кэш переводов",
+        subtitle = "Удалить сохранённые ИИ-переводы статей",
+        onClick = {
             scope.launch {
                 val cleared = app.maintenance.clearTranslationCache()
                 snackbar.showSnackbar("Кэш переводов очищен: статей $cleared")
                 reload++
             }
-        }) { Text("Очистить кэш переводов") }
-        OutlinedButton(onClick = {
+        },
+    )
+    SettingsActionRow(
+        title = "Очистить кэш картинок",
+        subtitle = "Освободить место, занятое превью и обложками",
+        onClick = {
             scope.launch {
                 val freed = app.maintenance.clearImageCache()
                 snackbar.showSnackbar("Кэш картинок очищен: ${StorageFormat.bytes(freed)}")
                 reload++
             }
-        }) { Text("Очистить кэш картинок") }
-    }
+        },
+    )
 
-    // --- экспорт статей в Markdown (3.1, этап 6c) ---
-    Text(
-        text = "Экспорт в Markdown",
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(start = Dimensions.Screen, top = Dimensions.CardPadding, bottom = Dimensions.GapHalf),
+    Spacer(Modifier.height(Dimensions.Gap))
+    SectionTitle("Экспорт в Markdown")
+    SettingsActionRow(
+        title = "Папка для Markdown",
+        subtitle = if (mdFolder.isBlank()) "Не выбрана — нажмите, чтобы указать папку"
+        else MarkdownExport.folderLabel(mdFolder),
+        onClick = { pickFolder.launch(null) },
     )
-    Text(
-        text = if (mdFolder.isBlank()) "Папка не выбрана"
-        else "Папка: " + MarkdownExport.folderLabel(mdFolder),
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
-        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-    ) {
-        OutlinedButton(onClick = { pickFolder.launch(null) }) { Text("Выбрать папку…") }
-        if (mdFolder.isNotBlank()) {
-            OutlinedButton(onClick = {
+    if (mdFolder.isNotBlank()) {
+        SettingsActionRow(
+            title = "Сбросить папку Markdown",
+            subtitle = "Отвязать выбранную папку экспорта",
+            destructive = true,
+            onClick = {
                 scope.launch {
                     app.settings.setMarkdownExportFolder(null)
                     mdFolder = ""
                     snackbar.showSnackbar("Папка для Markdown сброшена")
                 }
-            }) { Text("Сбросить") }
-        }
-    }
-    OutlinedButton(
-        onClick = {
-            val tree = mdFolder
-            if (tree.isBlank()) {
-                scope.launch { snackbar.showSnackbar("Сначала выберите папку для Markdown") }
-            } else {
-                scope.launch {
-                    val report = runCatching {
-                        app.markdownExporter.exportStarred(Uri.parse(tree))
-                    }.getOrNull()
-                    snackbar.showSnackbar(
-                        if (report == null) "Экспорт не удался: папка недоступна"
-                        else "Сохранено ${report.saved}, пропущено ${report.skipped}"
-                    )
-                    reload++
-                }
-            }
-        },
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-    ) {
-        Text("Экспортировать звёздные статьи")
-    }
-
-    if (showCleanup) {
-        AlertDialog(
-            onDismissRequest = { showCleanup = false },
-            title = { Text("Удалить старые статьи?") },
-            text = {
-                Column {
-                    Text("Удалить статьи старше, дней:")
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = Dimensions.Gap),
-                        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-                    ) {
-                        for (d in listOf(7, 30, 90, 180)) {
-                            FilterChip(
-                                selected = cleanupDays == d.toString(),
-                                onClick = { cleanupDays = d.toString() },
-                                label = { Text("$d") },
-                            )
-                        }
-                    }
-                    Text(
-                        text = if (settings.autoDeleteUnread) {
-                            "Непрочитанные тоже удаляются (настройка «Удалять и непрочитанные»). " +
-                                "Звёзды остаются."
-                        } else {
-                            "Непрочитанные не трогаются, звёзды остаются."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = Dimensions.Gap),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showCleanup = false
-                    val days = cleanupDays.toIntOrNull() ?: 30
-                    scope.launch {
-                        app.settings.setCleanupDays(days)
-                        val deleted = app.maintenance.deleteOldArticles(
-                            now = System.currentTimeMillis(),
-                            days = days,
-                            includeUnread = settings.autoDeleteUnread,
-                        )
-                        snackbar.showSnackbar("Удалено статей: $deleted")
-                        reload++
-                    }
-                }) { Text("Очистить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCleanup = false }) { Text("Отмена") }
             },
         )
+    }
+    SettingsActionRow(
+        title = "Экспортировать звёздные статьи",
+        subtitle = if (mdFolder.isBlank()) "Сначала выберите папку выше" else "Сохранить отмеченные звёздами статьи в .md",
+        enabled = mdFolder.isNotBlank(),
+        onClick = {
+            val tree = mdFolder
+            scope.launch {
+                val report = runCatching {
+                    app.markdownExporter.exportStarred(Uri.parse(tree))
+                }.getOrNull()
+                snackbar.showSnackbar(
+                    if (report == null) "Экспорт не удался: папка недоступна"
+                    else "Сохранено ${report.saved}, пропущено ${report.skipped}"
+                )
+                reload++
+            }
+        },
+    )
+
+    if (showCleanup) {
+        val scheme = MaterialTheme.colorScheme
+        ModalBottomSheet(
+            onDismissRequest = { showCleanup = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(
+                topStart = Dimensions.CornerExtraLarge,
+                topEnd = Dimensions.CornerExtraLarge,
+            ),
+            containerColor = scheme.surfaceContainerLow,
+            dragHandle = { BottomSheetDefaults.DragHandle() },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(
+                        start = Dimensions.SheetPad,
+                        end = Dimensions.SheetPad,
+                        bottom = Dimensions.ScreenWide,
+                    ),
+            ) {
+                Text(
+                    text = "Удалить старые статьи?",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                )
+                Spacer(Modifier.height(Dimensions.Gap))
+                Text(
+                    text = "Удалить статьи старше, дней:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = Dimensions.Gap),
+                    horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
+                ) {
+                    for (d in listOf(7, 30, 90, 180)) {
+                        FilterChip(
+                            selected = cleanupDays == d.toString(),
+                            onClick = { cleanupDays = d.toString() },
+                            label = { Text("$d") },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Dimensions.Gap))
+                Text(
+                    text = if (settings.autoDeleteUnread) {
+                        "Непрочитанные тоже удаляются (включена настройка «Удалять и непрочитанные»). Звёзды остаются."
+                    } else {
+                        "Непрочитанные не трогаются, звёзды остаются."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Dimensions.ScreenWide))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
+                ) {
+                    FilledTonalButton(
+                        onClick = { showCleanup = false },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = Dimensions.Touch),
+                    ) {
+                        Text("Отмена")
+                    }
+                    Button(
+                        onClick = {
+                            showCleanup = false
+                            val days = cleanupDays.toIntOrNull() ?: 30
+                            scope.launch {
+                                app.settings.setCleanupDays(days)
+                                val deleted = app.maintenance.deleteOldArticles(
+                                    now = System.currentTimeMillis(),
+                                    days = days,
+                                    includeUnread = settings.autoDeleteUnread,
+                                )
+                                snackbar.showSnackbar("Удалено статей: $deleted")
+                                reload++
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = scheme.error,
+                            contentColor = scheme.onError,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = Dimensions.Touch),
+                    ) {
+                        Text("Очистить")
+                    }
+                }
+            }
+        }
     }
 }

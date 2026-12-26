@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.agaruppa.minisnews.App
+import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.MarkdownArticle
 import io.github.agaruppa.minisnews.data.MarkdownExport
 import io.github.agaruppa.minisnews.parse.ArticleBlock
@@ -104,6 +106,7 @@ fun ReaderScreen(
         )
     }
     val ui by state.ui.collectAsStateWithLifecycle()
+    val appSettings by app.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     // Снэкбар один на приложение — состояние из AppNav (этап 3).
@@ -264,6 +267,12 @@ fun ReaderScreen(
                         title = if (ui.isRead) "Отметить непрочитанной" else "Отметить прочитанной",
                         icon = Icons.Default.CheckCircle,
                         onClick = { state.toggleRead() },
+                    ),
+                    SheetAction(
+                        title = if (appSettings.fullscreen) "Выйти из полноэкранного режима" else "Полноэкранный режим",
+                        subtitle = if (appSettings.fullscreen) "Показать системные панели" else "Скрыть статус-бар и навигацию",
+                        icon = Icons.Default.Settings,
+                        onClick = { scope.launch { app.settings.setFullscreen(!appSettings.fullscreen) } },
                     ),
                 ),
             )

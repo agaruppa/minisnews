@@ -86,6 +86,8 @@ data class AppSettings(
     /** Размер текста интерфейса, % (85…130). */
     val uiTextScale: Int = 100,
     val reduceMotion: Boolean = false,
+    /** Полноэкранный режим: скрывать системные панели статуса и навигации. */
+    val fullscreen: Boolean = false,
 
     // --- ИИ и перевод (5.6, 4.4) ---
     /** Ключ пресета провайдера ИИ: openai / anthropic / gemini / … / custom. */
@@ -146,6 +148,7 @@ data class AppSettings(
             listSwipeBottom = p.string(Setting.LIST_SWIPE_BOTTOM),
             uiTextScale = p.int(Setting.UI_TEXT_SCALE),
             reduceMotion = p.bool(Setting.REDUCE_MOTION),
+            fullscreen = p.bool(Setting.FULLSCREEN),
             aiProvider = p.string(Setting.AI_PROVIDER),
             aiBaseUrl = p.string(Setting.AI_BASE_URL),
             aiModel = p.string(Setting.AI_MODEL),
@@ -291,6 +294,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setUiTextScale(percent: Int) = put(Setting.UI_TEXT_SCALE, percent.coerceIn(85, 130))
 
     suspend fun setReduceMotion(enabled: Boolean) = put(Setting.REDUCE_MOTION, enabled)
+
+    suspend fun setFullscreen(enabled: Boolean) = put(Setting.FULLSCREEN, enabled)
 
     // --- ИИ и перевод (5.6) ---
 

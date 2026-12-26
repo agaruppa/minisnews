@@ -1,24 +1,36 @@
 package io.github.agaruppa.minisnews.ui
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
@@ -28,24 +40,31 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Настройки 5.2–5.4: список статей, читалка, отображение и облик.
- * Названия разделов и пунктов — как в MyNews (values-ru/strings.xml).
+ * Компоненты настроек по образцу Minis Launcher (`SettingsComponents.kt`):
+ * чистый воздушный список прямо на фоне экрана без тяжёлых рамок, круглые 40 dp иконки,
+ * `SwitchRow` (= `SettingsToggle`), `ChoiceRow` (= `SettingsAction` + шторка выбора),
+ * `SettingsActionRow` без системных `AlertDialog` и `DropdownMenu`.
  */
 
-/** Заголовок раздела настроек: над карточкой-секцией, `labelLarge` Medium. */
+/** Заголовок секции внутри раздела настроек (как `SectionHeader` в Minis Launcher). */
 @Composable
 internal fun SectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = Dimensions.Screen, end = Dimensions.Screen, top = Dimensions.SectionTop, bottom = Dimensions.GapHalf),
+            .padding(
+                start = Dimensions.SheetPad,
+                end = Dimensions.SheetPad,
+                top = Dimensions.Screen,
+                bottom = Dimensions.GapHalf,
+            ),
     )
 }
 
-/** Переключатель «название — подпись — Switch»: строка [ListItem], зона касания ≥ 56 dp. */
+/** Переключатель (как `SettingsToggle` в Minis Launcher): вся строка кликабельна. */
 @Composable
 internal fun SwitchRow(
     title: String,
@@ -53,19 +72,40 @@ internal fun SwitchRow(
     onChange: (Boolean) -> Unit,
     subtitle: String? = null,
 ) {
-    ListItem(
-        modifier = Modifier.fillMaxWidth(),
-        headlineContent = { Text(title) },
-        supportingContent = subtitle?.let { text -> { Text(text) } },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
-    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Switch) { onChange(!checked) }
+            .padding(horizontal = Dimensions.SheetPad, vertical = Dimensions.CardPadding),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = Dimensions.Screen),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }
 
 /**
- * Выбор одного варианта: 2–4 варианта — сегментированные кнопки M3
- * ([SingleChoiceSegmentedButtonRow]), больше — чипы строкой с горизонтальной прокруткой.
+ * Выбор одного варианта в стиле Minis Launcher: чистая строка с текущим значением
+ * в подзаголовке и мягкой стрелкой; нажатие открывает современную нижнюю шторку [MinisChoiceSheet].
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChoiceRow(
     title: String,
@@ -74,65 +114,181 @@ internal fun ChoiceRow(
     onSelect: (String) -> Unit,
     subtitle: String? = null,
 ) {
-    Column(
+    var open by remember { mutableStateOf(false) }
+    val currentLabel = options.firstOrNull { it.first == selected }?.second ?: selected
+    val scheme = MaterialTheme.colorScheme
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = Dimensions.Gap, bottom = Dimensions.GapHalf),
+            .clickable(role = Role.Button) { open = true }
+            .padding(horizontal = Dimensions.SheetPad, vertical = Dimensions.CardPadding),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title,
-            modifier = Modifier.padding(horizontal = Dimensions.Screen),
-        )
-        if (subtitle != null) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = Dimensions.CardPadding),
+        ) {
             Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Dimensions.Screen),
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = scheme.onSurface,
+            )
+            Text(
+                text = if (subtitle.isNullOrBlank()) currentLabel else "$currentLabel · $subtitle",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        if (options.size in 2..4) {
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-            ) {
-                options.forEachIndexed { index, (value, label) ->
-                    SegmentedButton(
-                        selected = selected == value,
-                        onClick = { onSelect(value) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                        modifier = Modifier.weight(1f),
-                        label = {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
-                        },
-                    )
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-                horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-            ) {
-                for ((value, label) in options) {
-                    FilterChip(
-                        selected = selected == value,
-                        onClick = { onSelect(value) },
-                        label = { Text(label) },
-                    )
-                }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(Dimensions.FloatingBarIcon),
+        )
+    }
+
+    if (open) {
+        MinisChoiceSheet(
+            title = title,
+            subtitle = subtitle,
+            options = options.map { (value, label) -> label to (value == selected) },
+            onDismiss = { open = false },
+            onSelect = { idx ->
+                options.getOrNull(idx)?.first?.let(onSelect)
+            },
+        )
+    }
+}
+
+/** Строка настройки с подписью-значением и стрелкой (как `SettingsAction` в Minis Launcher). */
+@Composable
+internal fun SettingsActionRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+    showChevron: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Dimensions.SheetPad, vertical = Dimensions.CardPadding),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = Dimensions.CardPadding),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (destructive) scheme.error else scheme.onSurface,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = (if (destructive) scheme.error else scheme.onSurfaceVariant).copy(alpha = 0.6f),
+                modifier = Modifier.size(Dimensions.FloatingBarIcon),
+            )
+        }
     }
+}
+
+/** Строка категории первого уровня (точная геометрия `SettingsCategoryRow` из Minis Launcher). */
+@Composable
+internal fun SettingsCategoryRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Dimensions.SheetPad, vertical = Dimensions.FloatingBarItemPadH),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = scheme.surfaceVariant,
+            modifier = Modifier.size(Dimensions.IconBadge),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = scheme.onSurface,
+                    modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                )
+            }
+        }
+        Spacer(Modifier.width(Dimensions.Screen))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = Dimensions.CardPadding),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = scheme.onSurface,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(Dimensions.FloatingBarIcon),
+        )
+    }
+}
+
+/** Информационная подпись-подсказка в стиле Minis Launcher. */
+@Composable
+internal fun SettingsHintText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimensions.SheetPad, vertical = Dimensions.GapHalf),
+    )
 }
 
 // --- 5.2 Список статей -------------------------------------------------------
@@ -170,6 +326,7 @@ internal fun ListSettingsSection(
     settings: AppSettings,
     scope: CoroutineScope,
 ) {
+    SectionTitle("Оформление ленты")
     ChoiceRow(
         title = "Макет списка",
         options = LIST_LAYOUTS,
@@ -182,32 +339,36 @@ internal fun ListSettingsSection(
         selected = settings.listSort,
         onSelect = { v -> scope.launch { app.settings.setListSort(v) } },
     )
-    SwitchRow(
-        title = "Сокращать заголовки",
-        subtitle = "Короткий заголовок и одна строка описания",
-        checked = settings.shortenTitles,
-        onChange = { v -> scope.launch { app.settings.setShortenTitles(v) } },
-    )
-    SwitchRow(
-        title = "Показывать непрочитанные",
-        subtitle = "Открывать ленту с фильтром «Непрочитанные»",
-        checked = settings.showUnreadOnly,
-        onChange = { v -> scope.launch { app.settings.setShowUnreadOnly(v) } },
-    )
-    SwitchRow(
-        title = "Картинки в списке",
-        checked = settings.listImages,
-        onChange = { v -> scope.launch { app.settings.setListImages(v) } },
-    )
     ChoiceRow(
         title = "Размер карточек",
         options = CARD_SIZES,
         selected = settings.cardSize,
         onSelect = { v -> scope.launch { app.settings.setCardSize(v) } },
     )
+    SwitchRow(
+        title = "Картинки в списке",
+        subtitle = "Показывать обложки и иллюстрации в ленте",
+        checked = settings.listImages,
+        onChange = { v -> scope.launch { app.settings.setListImages(v) } },
+    )
+    SwitchRow(
+        title = "Сокращать заголовки",
+        subtitle = "Короткий заголовок и компактные карточки",
+        checked = settings.shortenTitles,
+        onChange = { v -> scope.launch { app.settings.setShortenTitles(v) } },
+    )
+
+    Spacer(Modifier.height(Dimensions.Gap))
+    SectionTitle("Фильтр и загрузка")
+    SwitchRow(
+        title = "Показывать непрочитанные",
+        subtitle = "Открывать ленту с фильтром «Непрочитанные»",
+        checked = settings.showUnreadOnly,
+        onChange = { v -> scope.launch { app.settings.setShowUnreadOnly(v) } },
+    )
     ChoiceRow(
-        title = "Не больше статей с одного канала за обновление",
-        subtitle = "Сколько записей ленты брать за один проход обновления",
+        title = "Лимит статей за обновление",
+        subtitle = "Сколько записей брать с одного канала за раз",
         options = FEED_LIMITS,
         selected = settings.feedRefreshLimit.toString(),
         onSelect = { v -> scope.launch { app.settings.setFeedRefreshLimit(v.toIntOrNull() ?: 0) } },
@@ -282,9 +443,10 @@ internal fun ReaderSettingsSection(
     settings: AppSettings,
     scope: CoroutineScope,
 ) {
+    SectionTitle("Типографика")
     ChoiceRow(
         title = "Шрифт",
-        subtitle = "Системные начертания — своих файлов шрифтов в приложении нет",
+        subtitle = "Системные начертания устройства",
         options = READER_FONTS,
         selected = settings.readerFont,
         onSelect = { v -> scope.launch { app.settings.setReaderFont(v) } },
@@ -307,6 +469,9 @@ internal fun ReaderSettingsSection(
         selected = settings.readerMargins.toString(),
         onSelect = { v -> scope.launch { app.settings.setReaderMargins(v.toIntOrNull() ?: 16) } },
     )
+
+    Spacer(Modifier.height(Dimensions.Gap))
+    SectionTitle("Отображение и текст")
     ChoiceRow(
         title = "Тема чтения",
         options = READER_THEMES,
@@ -319,14 +484,14 @@ internal fun ReaderSettingsSection(
         onChange = { v -> scope.launch { app.settings.setReaderImages(v) } },
     )
     SwitchRow(
-        title = "Включить горизонтальную прокрутку",
+        title = "Горизонтальная прокрутка",
         subtitle = "Статья листается страницами влево-вправо",
         checked = settings.readerHorizontalScroll,
         onChange = { v -> scope.launch { app.settings.setReaderHorizontalScroll(v) } },
     )
     SwitchRow(
         title = "Автозагрузка полного текста",
-        subtitle = "Полный текст скачивается с сайта при открытии статьи",
+        subtitle = "Скачивать полный текст статьи при открытии",
         checked = settings.autoloadFullText,
         onChange = { v -> scope.launch { app.settings.setAutoloadFullText(v) } },
     )
@@ -335,7 +500,6 @@ internal fun ReaderSettingsSection(
 // --- 5.4 Отображение и Облик -------------------------------------------------
 
 private val THEME_MODES = listOf(
-    // «Обои» — режим по умолчанию (0.1.2), поэтому он первым в списке.
     "dynamic" to "Обои",
     "system" to "По системе",
     "launcher" to "Как в лончере",
@@ -350,16 +514,26 @@ private val UI_TEXT_SCALES = listOf(
     "130" to "Самый крупный",
 )
 
-/** §5.4 Отображение и Облик: тема, размер текста интерфейса, уменьшить анимацию. */
+/** §5.4 Отображение и Облик: полноэкранный режим, тема, размер текста, анимация. */
 @Composable
 internal fun DisplaySettingsSection(
     app: App,
     settings: AppSettings,
     scope: CoroutineScope,
 ) {
+    SectionTitle("Экран")
+    SwitchRow(
+        title = "Полноэкранный режим",
+        subtitle = "Скрывать системные панели; свайп от края покажет их",
+        checked = settings.fullscreen,
+        onChange = { v -> scope.launch { app.settings.setFullscreen(v) } },
+    )
+
+    Spacer(Modifier.height(Dimensions.Gap))
+    SectionTitle("Оформление")
     ChoiceRow(
         title = "Тема",
-        subtitle = "«Обои» — цвета Material You на Android 12+, на Android 11 и ниже — своя палитра",
+        subtitle = "«Обои» — цвета Material You (Android 12+)",
         options = THEME_MODES,
         selected = settings.themeMode,
         onSelect = { v -> scope.launch { app.settings.setThemeMode(v) } },
@@ -380,30 +554,30 @@ internal fun DisplaySettingsSection(
 
 // --- 5.3 / 5.8 Жесты (этап 6a) -----------------------------------------------
 
-/**
- * §5.3, §5.8 Жесты: свайпы читалки и списка статей. Варианты и подписи — из [Gestures],
- * значения хранятся строками в реестре настроек.
- */
 @Composable
 internal fun GesturesSettingsSection(
     app: App,
     settings: AppSettings,
     scope: CoroutineScope,
 ) {
+    SectionTitle("Читалка")
     ChoiceRow(
-        title = "Свайп вверх в читалке",
+        title = "Свайп вверх",
         subtitle = "Срабатывает у конца статьи",
         options = Gestures.readerUpOptions,
         selected = settings.readerSwipeUp,
         onSelect = { v -> scope.launch { app.settings.setReaderSwipeUp(v) } },
     )
     ChoiceRow(
-        title = "Свайп вниз в читалке",
+        title = "Свайп вниз",
         subtitle = "Срабатывает у начала статьи",
         options = Gestures.readerDownOptions,
         selected = settings.readerSwipeDown,
         onSelect = { v -> scope.launch { app.settings.setReaderSwipeDown(v) } },
     )
+
+    Spacer(Modifier.height(Dimensions.Gap))
+    SectionTitle("Список статей")
     ChoiceRow(
         title = "Свайп строки вправо",
         options = Gestures.rowOptions,

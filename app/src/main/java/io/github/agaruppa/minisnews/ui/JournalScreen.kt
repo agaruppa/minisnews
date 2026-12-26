@@ -2,21 +2,30 @@ package io.github.agaruppa.minisnews.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,9 +33,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -43,6 +57,8 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
@@ -57,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.db.ArticleCard
+import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.refresh.RefreshScope
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.launch
@@ -103,11 +121,11 @@ private sealed interface MagazineRow {
 }
 
 /**
- * Главный экран журнала: тёмная журнальная сетка (hero-карточка + 2 колонки),
- * минимальная шапка без разделителей, боковая шторка источников и парящая нижняя капсула
- * переключения фильтров и перехода в подписки.
+ * Главный экран журнала: тёмная журнальная сетка в духе Flipboard (hero-обложка + 2 колонки),
+ * минимальная шапка без разделителей, боковая шторка с раскрываемыми категориями и
+ * управлением каналами по долгому тапу, а также парящая нижняя капсула фильтров.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun JournalScreen(
     app: App,
@@ -134,6 +152,12 @@ fun JournalScreen(
     val snackbar = LocalSnackbarHostState.current
     val coroutines = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+
+    // Раскрытые категории в боковой шторке и быстрые действия над каналом.
+    var expandedFolders by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var drawerFeedSheet by remember { mutableStateOf<FeedEntity?>(null) }
+    var drawerMoveFeed by remember { mutableStateOf<FeedEntity?>(null) }
+    var drawerDeleteFeed by remember { mutableStateOf<FeedEntity?>(null) }
 
     fun openInBrowser(card: ArticleCard) {
         val url = card.url
@@ -287,6 +311,11 @@ fun JournalScreen(
         else -> query.filter.label
     }
 
+    val sortedFolders = remember(folders) { folders.sortedBy { it.position } }
+    val uncategorizedFeeds = remember(feeds, sortedFolders) {
+        feeds.filter { it.folderId == null || sortedFolders.none { f -> f.id == it.folderId } }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -297,7 +326,7 @@ fun JournalScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                         .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()
                         .padding(vertical = Dimensions.Gap),
@@ -310,7 +339,7 @@ fun JournalScreen(
                     ) {
                         Text(
                             text = "Minis News",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
@@ -431,67 +460,161 @@ fun JournalScreen(
                         modifier = Modifier.padding(itemPad),
                     )
 
-                    if (folders.isNotEmpty() || feeds.isNotEmpty()) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.Gap))
+                    // Быстрый тумблер полноэкранного режима прямо в шторке.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                coroutines.launch { app.settings.setFullscreen(!ui.fullscreen) }
+                            }
+                            .padding(horizontal = Dimensions.ScreenWide, vertical = Dimensions.Gap),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = "Источники",
+                            text = "Полный экран",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
                         )
-                        if (folders.isNotEmpty()) {
-                            for (folder in folders.sortedBy { it.position }) {
-                                val folderUnread = if (ui.unreadBadgeFolders) {
-                                    feeds.filter { it.folderId == folder.id }.sumOf { unreadByFeed[it.id] ?: 0 }
-                                } else 0
-                                NavigationDrawerItem(
-                                    label = {
-                                        Text(
-                                            text = folder.name,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontWeight = FontWeight.Medium,
+                        Switch(
+                            checked = ui.fullscreen,
+                            onCheckedChange = { enabled ->
+                                coroutines.launch { app.settings.setFullscreen(enabled) }
+                            },
+                        )
+                    }
+
+                    if (sortedFolders.isNotEmpty() || feeds.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.Gap))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Категории и каналы",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        for (folder in sortedFolders) {
+                            val inFolder = feeds.filter { it.folderId == folder.id }
+                            val folderUnread = if (ui.unreadBadgeFolders) {
+                                inFolder.sumOf { unreadByFeed[it.id] ?: 0 }
+                            } else 0
+                            val isExpanded = folder.id in expandedFolders
+                            val isSelected = query.folderId == folder.id
+                            val scheme = MaterialTheme.colorScheme
+
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isSelected) scheme.secondaryContainer else Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Dimensions.CardPadding, vertical = Dimensions.GapTiny),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = Dimensions.Touch)
+                                        .clickable {
+                                            state.selectFolder(folder.id)
+                                            coroutines.launch {
+                                                drawerState.close()
+                                                listState.scrollToItem(0)
+                                            }
+                                        }
+                                        .padding(start = Dimensions.GapHalf, end = Dimensions.CardPadding),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            expandedFolders = if (isExpanded) {
+                                                expandedFolders - folder.id
+                                            } else {
+                                                expandedFolders + folder.id
+                                            }
+                                        },
+                                        modifier = Modifier.size(Dimensions.IconBadge),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown
+                                            else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = if (isExpanded) "Свернуть" else "Раскрыть",
+                                            tint = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                            modifier = Modifier.size(Dimensions.FloatingBarIcon),
                                         )
-                                    },
-                                    badge = if (folderUnread > 0) {
-                                        { Text(folderUnread.toString()) }
-                                    } else null,
-                                    selected = query.folderId == folder.id,
+                                    }
+                                    Text(
+                                        text = folder.name,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                        color = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (folderUnread > 0) {
+                                        Spacer(Modifier.width(Dimensions.Gap))
+                                        Text(
+                                            text = folderUnread.toString(),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isExpanded) {
+                                for (feed in inFolder) {
+                                    DrawerFeedRow(
+                                        feed = feed,
+                                        unread = if (ui.unreadBadgeFeeds) unreadByFeed[feed.id] ?: 0 else 0,
+                                        selected = query.feedId == feed.id,
+                                        indented = true,
+                                        onClick = {
+                                            state.selectFeed(feed.id)
+                                            coroutines.launch {
+                                                drawerState.close()
+                                                listState.scrollToItem(0)
+                                            }
+                                        },
+                                        onLongClick = { drawerFeedSheet = feed },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (uncategorizedFeeds.isNotEmpty()) {
+                            if (sortedFolders.isNotEmpty()) {
+                                Text(
+                                    text = "Без категории",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        start = Dimensions.Screen,
+                                        top = Dimensions.CardPadding,
+                                        bottom = Dimensions.GapHalf,
+                                    ),
+                                )
+                            }
+                            for (feed in uncategorizedFeeds) {
+                                DrawerFeedRow(
+                                    feed = feed,
+                                    unread = if (ui.unreadBadgeFeeds) unreadByFeed[feed.id] ?: 0 else 0,
+                                    selected = query.feedId == feed.id,
+                                    indented = false,
                                     onClick = {
-                                        state.selectFolder(folder.id)
+                                        state.selectFeed(feed.id)
                                         coroutines.launch {
                                             drawerState.close()
                                             listState.scrollToItem(0)
                                         }
                                     },
-                                    modifier = Modifier.padding(itemPad),
+                                    onLongClick = { drawerFeedSheet = feed },
                                 )
                             }
-                        }
-                        for (feed in feeds) {
-                            val title = feed.title?.takeIf { it.isNotBlank() } ?: feed.url
-                            val unread = if (ui.unreadBadgeFeeds) unreadByFeed[feed.id] ?: 0 else 0
-                            NavigationDrawerItem(
-                                label = {
-                                    Text(
-                                        text = title,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                badge = if (unread > 0) {
-                                    { Text(unread.toString()) }
-                                } else null,
-                                selected = query.feedId == feed.id,
-                                onClick = {
-                                    state.selectFeed(feed.id)
-                                    coroutines.launch {
-                                        drawerState.close()
-                                        listState.scrollToItem(0)
-                                    }
-                                },
-                                modifier = Modifier.padding(itemPad),
-                            )
                         }
                     }
                 }
@@ -504,12 +627,12 @@ fun JournalScreen(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Минимальная бесшовная шапка в цвет фона, без разделителя и чипсов.
+                // Минимальная бесшовная шапка в цвет фона с учётом выреза камеры в полноэкранном режиме.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
-                        .statusBarsPadding()
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                         .height(Dimensions.TopBarHeight)
                         .padding(horizontal = Dimensions.GapHalf),
                     verticalAlignment = Alignment.CenterVertically,
@@ -753,6 +876,137 @@ fun JournalScreen(
                     .navigationBarsPadding()
                     .padding(bottom = Dimensions.FloatingBarBottom),
             )
+        }
+    }
+
+    // Быстрое управление каналом прямо из боковой шторки (долгий тап по каналу).
+    drawerFeedSheet?.let { feed ->
+        val actions = buildList {
+            if (feed.folderId != null) {
+                add(
+                    SheetAction(
+                        title = "Убрать из категории",
+                        subtitle = "Канал останется в списке «Без категории»",
+                        icon = Icons.Default.Clear,
+                        onClick = {
+                            app.appScope.launch {
+                                app.feedRepository.moveFeed(feed.id, null)
+                                snackbar.showSnackbar("Канал убран из категории")
+                            }
+                        },
+                    )
+                )
+            }
+            add(
+                SheetAction(
+                    title = "Перенести в категорию",
+                    icon = Icons.AutoMirrored.Filled.ArrowForward,
+                    onClick = { drawerMoveFeed = feed },
+                )
+            )
+            add(
+                SheetAction(
+                    title = "Удалить канал",
+                    subtitle = "Отписаться и удалить все статьи этого канала",
+                    icon = Icons.Default.Delete,
+                    destructive = true,
+                    onClick = { drawerDeleteFeed = feed },
+                )
+            )
+        }
+        MinisActionSheet(
+            title = feed.title?.takeIf { it.isNotBlank() } ?: feed.url,
+            subtitle = feed.url,
+            onDismiss = { drawerFeedSheet = null },
+            actions = actions,
+        )
+    }
+
+    drawerMoveFeed?.let { feed ->
+        val options = listOf("Без категории" to (feed.folderId == null)) +
+            sortedFolders.map { it.name to (feed.folderId == it.id) }
+        MinisChoiceSheet(
+            title = "Перенести в категорию",
+            options = options,
+            onDismiss = { drawerMoveFeed = null },
+            onSelect = { idx ->
+                val targetId = if (idx == 0) null else sortedFolders.getOrNull(idx - 1)?.id
+                app.appScope.launch {
+                    app.feedRepository.moveFeed(feed.id, targetId)
+                    snackbar.showSnackbar("Категория обновлена")
+                }
+            },
+        )
+    }
+
+    drawerDeleteFeed?.let { feed ->
+        MinisConfirmSheet(
+            title = "Удалить канал?",
+            message = "«${feed.title ?: feed.url}» и все его статьи будут удалены.",
+            confirmLabel = "Удалить",
+            destructive = true,
+            onDismiss = { drawerDeleteFeed = null },
+            onConfirm = {
+                app.appScope.launch {
+                    app.feedRepository.deleteFeed(feed.id)
+                    snackbar.showSnackbar("Канал удалён")
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DrawerFeedRow(
+    feed: FeedEntity,
+    unread: Int,
+    selected: Boolean,
+    indented: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val title = feed.title?.takeIf { it.isNotBlank() } ?: feed.url
+    Surface(
+        shape = CircleShape,
+        color = if (selected) scheme.secondaryContainer else Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = if (indented) Dimensions.ScreenWide else Dimensions.CardPadding,
+                end = Dimensions.CardPadding,
+                top = Dimensions.GapTiny,
+                bottom = Dimensions.GapTiny,
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = Dimensions.Touch)
+                .clip(CircleShape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (unread > 0) {
+                Spacer(Modifier.width(Dimensions.Gap))
+                Text(
+                    text = unread.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

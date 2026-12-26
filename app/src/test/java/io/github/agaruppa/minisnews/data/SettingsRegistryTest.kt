@@ -71,6 +71,7 @@ class SettingsRegistryTest {
         Setting.READER_HORIZONTAL_SCROLL to { s: AppSettings -> s.readerHorizontalScroll },
         Setting.UI_TEXT_SCALE to { s: AppSettings -> s.uiTextScale },
         Setting.REDUCE_MOTION to { s: AppSettings -> s.reduceMotion },
+        Setting.FULLSCREEN to { s: AppSettings -> s.fullscreen },
         Setting.AI_PROVIDER to { s: AppSettings -> s.aiProvider },
         Setting.AI_BASE_URL to { s: AppSettings -> s.aiBaseUrl },
         Setting.AI_MODEL to { s: AppSettings -> s.aiModel },

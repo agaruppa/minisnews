@@ -132,6 +132,8 @@ enum class Setting(
     /** Размер текста интерфейса, % (85…130). */
     UI_TEXT_SCALE("ui_text_scale", SettingType.INT, 100, SettingSection.DISPLAY),
     REDUCE_MOTION("reduce_motion", SettingType.BOOL, false, SettingSection.DISPLAY),
+    /** Полноэкранный режим (скрывать системные панели статуса и навигации). */
+    FULLSCREEN("fullscreen", SettingType.BOOL, false, SettingSection.DISPLAY),
 
     // --- 5.6: ИИ и перевод ---
     AI_PROVIDER("ai_provider", SettingType.STRING, "openai", SettingSection.AI),

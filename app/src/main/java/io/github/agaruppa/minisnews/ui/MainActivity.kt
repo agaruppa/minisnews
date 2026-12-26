@@ -2,16 +2,18 @@ package io.github.agaruppa.minisnews.ui
 
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.agaruppa.minisnews.App
@@ -36,12 +38,29 @@ import kotlinx.coroutines.withContext
  */
 class MainActivity : ComponentActivity() {
 
+    @Volatile
+    private var lastDark: Boolean = true
+
+    @Volatile
+    private var lastFullscreen: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as App
         // Полярность известна до первой отрисовки: берём её из текущей палитры, чтобы
         // иконки системных полос не мигали при старте.
         val startDark = app.themeRepository.palette.value.dark
+        lastDark = startDark
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+            }
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { startDark },
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { startDark },
@@ -51,13 +70,11 @@ class MainActivity : ComponentActivity() {
             val palette by app.themeRepository.palette.collectAsStateWithLifecycle()
             // Размер текста интерфейса (5.4) — из настроек, применяется ко всему UI.
             val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
-            val context = LocalContext.current
-            // Смена темы на ходу (лончер / система / режим «Обои») — перекрашиваем иконки полос.
-            LaunchedEffect(palette.dark) {
-                val window = (context as? ComponentActivity)?.window ?: return@LaunchedEffect
-                val controller = WindowCompat.getInsetsController(window, window.decorView)
-                controller.isAppearanceLightStatusBars = !palette.dark
-                controller.isAppearanceLightNavigationBars = !palette.dark
+            // Смена темы и полноэкранного режима на ходу.
+            LaunchedEffect(palette.dark, settings.fullscreen) {
+                lastDark = palette.dark
+                lastFullscreen = settings.fullscreen
+                applySystemBars(dark = palette.dark, fullscreen = settings.fullscreen)
             }
             MinisNewsTheme(
                 palette = palette,
@@ -66,6 +83,26 @@ class MainActivity : ComponentActivity() {
             ) {
                 AppNav(app)
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applySystemBars(dark = lastDark, fullscreen = lastFullscreen)
+        }
+    }
+
+    private fun applySystemBars(dark: Boolean, fullscreen: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+        if (fullscreen) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 

@@ -7,31 +7,41 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.ai.AiProviders
 import io.github.agaruppa.minisnews.ai.AiResult
@@ -39,7 +49,6 @@ import io.github.agaruppa.minisnews.ai.TranslateLangs
 import io.github.agaruppa.minisnews.ai.TranslateScopeKind
 import io.github.agaruppa.minisnews.ai.TranslateWhen
 import io.github.agaruppa.minisnews.ai.TranslationQuota
-import io.github.agaruppa.minisnews.ai.TranslationSettings
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.TranslationUsage
@@ -48,16 +57,15 @@ import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** Дневные лимиты символов, предлагаемые кнопками (5.6). */
+/** Дневные лимиты символов, предлагаемые быстрыми пунктами (5.6). */
 private val LIMIT_PRESETS = listOf(0 to "Без ограничения", 20_000 to "20 000", 50_000 to "50 000", 200_000 to "200 000")
 
 /** Ключ в UI только точками: сам ключ не показывается и не логируется. */
 internal fun maskKey(key: String): String = if (key.isBlank()) "не задан" else "•".repeat(key.length.coerceIn(6, 14))
 
 /**
- * Раздел «ИИ и перевод» (5.5, 5.6, 4.4): провайдер и ключ, проверка подключения,
- * язык перевода, дневной лимит символов, когда и какие статьи переводить,
- * очистка статей, кэш переводов и отчёт последнего прохода.
+ * Раздел «ИИ и перевод» в стиле Minis Launcher: чистые строки-действия и
+ * современные нижние шторки вместо устаревших `AlertDialog` и `RadioButton`.
  */
 @Composable
 fun AiSettingsSection(
@@ -70,11 +78,11 @@ fun AiSettingsSection(
     val baseUrl = settings.aiBaseUrl.ifBlank { preset.baseUrl }
     val model = settings.aiModel.ifBlank { preset.defaultModel }
 
-    var providerDialog by remember { mutableStateOf(false) }
-    var modelsDialog by remember { mutableStateOf(false) }
-    var keyDialog by remember { mutableStateOf(false) }
-    var langDialog by remember { mutableStateOf(false) }
-    var limitDialog by remember { mutableStateOf(false) }
+    var providerSheet by remember { mutableStateOf(false) }
+    var modelsSheet by remember { mutableStateOf(false) }
+    var keySheet by remember { mutableStateOf(false) }
+    var langSheet by remember { mutableStateOf(false) }
+    var limitSheet by remember { mutableStateOf(false) }
 
     var checking by remember { mutableStateOf(false) }
     var checkResult by remember { mutableStateOf<String?>(null) }
@@ -90,141 +98,71 @@ fun AiSettingsSection(
 
     LaunchedEffect(settings.aiProvider, settings.translateLimitChars, settings.aiModel) { refreshFacts() }
 
-    Text(
-        text = "Провайдер и ключ. Ключ хранится только на устройстве, в бэкап не попадает и в логи не пишется.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-    )
-
-    ValueRow("Провайдер", preset.title) { providerDialog = true }
-    ValueRow("Адрес API", baseUrl.ifBlank { "не задан" }) { providerDialog = true }
-    ValueRow("Модель", model.ifBlank { "не задана" }) { modelsDialog = true }
-    ValueRow("Ключ", maskKey(settings.aiApiKey)) { keyDialog = true }
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-    ) {
-        OutlinedButton(
-            enabled = !checking,
-            onClick = {
-                checking = true
-                checkResult = null
-                scope.launch {
-                    val cfg = app.translationEngine.configOf(settings.toTranslationSettings())
-                    checkResult = when (val r = app.aiClient.checkConnection(cfg)) {
-                        is AiResult.Ok -> "Подключение работает"
-                        is AiResult.Failure -> r.message
-                    }
-                    checking = false
+    SectionTitle("Подключение")
+    SettingsHintText("Ключ хранится только на устройстве, в бэкап не попадает и в логи не пишется.")
+    SettingsActionRow("Провайдер", preset.title, onClick = { providerSheet = true })
+    SettingsActionRow("Адрес API", baseUrl.ifBlank { "не задан" }, onClick = { providerSheet = true })
+    SettingsActionRow("Модель", model.ifBlank { "не задана" }, onClick = { modelsSheet = true })
+    SettingsActionRow("Ключ API", maskKey(settings.aiApiKey), onClick = { keySheet = true })
+    SettingsActionRow(
+        title = if (checking) "Проверяю подключение…" else "Проверить подключение",
+        subtitle = checkResult ?: "Отправить тестовый запрос выбранному провайдеру",
+        enabled = !checking,
+        onClick = {
+            checking = true
+            checkResult = null
+            scope.launch {
+                val cfg = app.translationEngine.configOf(settings.toTranslationSettings())
+                checkResult = when (val r = app.aiClient.checkConnection(cfg)) {
+                    is AiResult.Ok -> "Подключение работает"
+                    is AiResult.Failure -> r.message
                 }
-            },
-        ) { Text(if (checking) "Проверяю…" else "Проверить подключение") }
-        if (checking) CircularProgressIndicator(modifier = Modifier.height(Dimensions.IconSmall))
-    }
-    checkResult?.let { text ->
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-        )
-    }
-
-    Spacer(Modifier.height(Dimensions.Gap))
-    AiSectionTitle("Перевод")
-    ValueRow("Язык перевода", langLabel(settings.translateLang)) { langDialog = true }
-    ValueRow(
-        "Дневной лимит символов",
-        if (settings.translateLimitChars <= 0) "Без ограничения" else "${settings.translateLimitChars} в день",
-    ) { limitDialog = true }
-    val remaining = TranslationQuota.remaining(usage.chars, settings.translateLimitChars)
-    Text(
-        text = if (remaining == null) {
-            "Использовано сегодня: ${usage.chars} из без ограничения"
-        } else {
-            "Использовано сегодня: ${usage.chars} из ${settings.translateLimitChars}"
+                checking = false
+            }
         },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-    )
-
-    Text(
-        text = "Когда переводить",
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(start = Dimensions.Screen, top = Dimensions.Gap),
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen),
-        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-    ) {
-        for (mode in TranslateWhen.entries) {
-            FilterChip(
-                selected = settings.translateWhen == mode.id,
-                onClick = { scope.launch { app.settings.setTranslateWhen(mode.id) } },
-                label = { Text(mode.label) },
-            )
-        }
-    }
-
-    Text(
-        text = "Какие статьи",
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(start = Dimensions.Screen, top = Dimensions.Gap),
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen),
-        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
-    ) {
-        for (kind in TranslateScopeKind.entries) {
-            FilterChip(
-                selected = settings.translateScope == kind.id,
-                onClick = { scope.launch { app.settings.setTranslateScope(kind.id) } },
-                label = { Text(kind.label) },
-            )
-        }
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Переведённые заголовки в списке", modifier = Modifier.weight(1f))
-        Switch(
-            checked = settings.translateTitles,
-            onCheckedChange = { v -> scope.launch { app.settings.setTranslateTitles(v) } },
-        )
-    }
-
-    Spacer(Modifier.height(Dimensions.Gap))
-    AiSectionTitle("Очистка статей")
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Очищать статьи", modifier = Modifier.weight(1f))
-        Switch(
-            checked = settings.cleanArticles,
-            onCheckedChange = { v -> scope.launch { app.settings.setCleanArticles(v) } },
-        )
-    }
-    Text(
-        text = "Реклама, промо, навигация и «читайте также» убираются ИИ-проходом вместе с переводом.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
 
     Spacer(Modifier.height(Dimensions.Gap))
-    AiSectionTitle("Кэш переводов")
-    Text(
-        text = "В кэше: ${cache.first} статей · ${cache.second} знаков",
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = Dimensions.Screen),
+    SectionTitle("Перевод")
+    SettingsActionRow("Язык перевода", langLabel(settings.translateLang), onClick = { langSheet = true })
+    val remaining = TranslationQuota.remaining(usage.chars, settings.translateLimitChars)
+    val limitSummary = if (settings.translateLimitChars <= 0) {
+        "Без ограничения · сегодня ${usage.chars}"
+    } else {
+        "${settings.translateLimitChars} в день · использовано ${usage.chars}" +
+            if (remaining != null) " (осталось $remaining)" else ""
+    }
+    SettingsActionRow("Дневной лимит символов", limitSummary, onClick = { limitSheet = true })
+
+    ChoiceRow(
+        title = "Когда переводить",
+        options = TranslateWhen.entries.map { it.id to it.label },
+        selected = settings.translateWhen,
+        onSelect = { id -> scope.launch { app.settings.setTranslateWhen(id) } },
     )
-    OutlinedButton(
+    ChoiceRow(
+        title = "Какие статьи",
+        options = TranslateScopeKind.entries.map { it.id to it.label },
+        selected = settings.translateScope,
+        onSelect = { id -> scope.launch { app.settings.setTranslateScope(id) } },
+    )
+    SwitchRow(
+        title = "Переведённые заголовки в списке",
+        checked = settings.translateTitles,
+        onChange = { v -> scope.launch { app.settings.setTranslateTitles(v) } },
+    )
+
+    Spacer(Modifier.height(Dimensions.Gap))
+    SectionTitle("Очистка статей и кэш")
+    SwitchRow(
+        title = "Очищать статьи",
+        subtitle = "Убирать рекламу, промо и «читайте также» ИИ-проходом вместе с переводом",
+        checked = settings.cleanArticles,
+        onChange = { v -> scope.launch { app.settings.setCleanArticles(v) } },
+    )
+    SettingsActionRow(
+        title = "Очистить кэш переводов",
+        subtitle = "В кэше: ${cache.first} статей · ${cache.second} знаков",
         onClick = {
             scope.launch {
                 val cleared = app.feedRepository.clearTranslationCache()
@@ -232,185 +170,91 @@ fun AiSettingsSection(
                 snackbar.showSnackbar("Кэш переводов очищен: $cleared статей")
             }
         },
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
-    ) { Text("Очистить кэш переводов") }
-
-    Text(
-        text = report?.let { "Последний проход: $it" } ?: "Проходов перевода ещё не было",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
+    SettingsHintText(report?.let { "Последний проход: $it" } ?: "Проходов перевода ещё не было")
 
-    if (providerDialog) {
-        ProviderDialog(
+    if (providerSheet) {
+        ProviderSheet(
             settings = settings,
-            onDismiss = { providerDialog = false },
+            onDismiss = { providerSheet = false },
             onSave = { id, url, modelValue ->
                 scope.launch {
                     app.settings.setAiProvider(id)
                     app.settings.setAiBaseUrl(url)
                     app.settings.setAiModel(modelValue)
                 }
-                providerDialog = false
+                providerSheet = false
             },
         )
     }
 
-    if (modelsDialog) {
-        ModelsDialog(
+    if (modelsSheet) {
+        ModelsSheet(
             app = app,
             settings = settings,
-            onDismiss = { modelsDialog = false },
+            onDismiss = { modelsSheet = false },
             onPick = { picked ->
                 scope.launch { app.settings.setAiModel(picked) }
-                modelsDialog = false
+                modelsSheet = false
             },
         )
     }
 
-    if (keyDialog) {
-        var text by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { keyDialog = false },
-            title = { Text("Ключ API") },
-            text = {
-                Column {
-                    Text("Ключ хранится на устройстве и не попадает в бэкап.")
-                    Spacer(Modifier.height(Dimensions.Gap))
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        singleLine = true,
-                        label = { Text("Новый ключ") },
-                        // Ключ не показываем на экране: только точки.
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+    if (keySheet) {
+        MinisInputSheet(
+            title = "Ключ API",
+            subtitle = "Хранится локально на устройстве и не попадает в бэкап.",
+            label = "Новый ключ",
+            initial = "",
+            confirmLabel = "Сохранить",
+            password = true,
+            allowBlank = true,
+            destructiveLabel = if (settings.aiApiKey.isNotBlank()) "Удалить ключ" else null,
+            onDestructive = {
+                scope.launch {
+                    app.settings.setAiApiKey("")
+                    snackbar.showSnackbar("Ключ удалён")
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        app.settings.setAiApiKey(text)
-                        snackbar.showSnackbar(if (text.isBlank()) "Ключ не изменён" else "Ключ сохранён")
-                    }
-                    keyDialog = false
-                }) { Text("Сохранить") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        scope.launch {
-                            app.settings.setAiApiKey("")
-                            snackbar.showSnackbar("Ключ удалён")
-                        }
-                        keyDialog = false
-                    }) { Text("Удалить ключ") }
-                    TextButton(onClick = { keyDialog = false }) { Text("Отмена") }
+            onDismiss = { keySheet = false },
+            onConfirm = { text ->
+                keySheet = false
+                scope.launch {
+                    app.settings.setAiApiKey(text)
+                    snackbar.showSnackbar(if (text.isBlank()) "Ключ не изменён" else "Ключ сохранён")
                 }
             },
         )
     }
 
-    if (langDialog) {
-        AlertDialog(
-            onDismissRequest = { langDialog = false },
-            title = { Text("Язык перевода") },
-            text = {
-                Column {
-                    for ((code, label) in TranslateLangs.options) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = settings.translateLang == code,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        scope.launch { app.settings.setTranslateLang(code) }
-                                        langDialog = false
-                                    },
-                                )
-                                .padding(vertical = Dimensions.GapHalf),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = settings.translateLang == code, onClick = null)
-                            Text(label, modifier = Modifier.padding(start = Dimensions.CardPadding))
-                        }
-                    }
+    if (langSheet) {
+        MinisChoiceSheet(
+            title = "Язык перевода",
+            options = TranslateLangs.options.map { (code, label) -> label to (settings.translateLang == code) },
+            onDismiss = { langSheet = false },
+            onSelect = { idx ->
+                TranslateLangs.options.getOrNull(idx)?.first?.let { code ->
+                    scope.launch { app.settings.setTranslateLang(code) }
                 }
             },
-            confirmButton = { TextButton(onClick = { langDialog = false }) { Text("Закрыть") } },
         )
     }
 
-    if (limitDialog) {
-        var custom by remember { mutableStateOf(settings.translateLimitChars.toString()) }
-        AlertDialog(
-            onDismissRequest = { limitDialog = false },
-            title = { Text("Дневной лимит символов") },
-            text = {
-                Column {
-                    for ((value, label) in LIMIT_PRESETS) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = settings.translateLimitChars == value,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        scope.launch { app.settings.setTranslateLimitChars(value) }
-                                        limitDialog = false
-                                    },
-                                )
-                                .padding(vertical = Dimensions.GapHalf),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = settings.translateLimitChars == value, onClick = null)
-                            Text(label, modifier = Modifier.padding(start = Dimensions.CardPadding))
-                        }
-                    }
-                    Spacer(Modifier.height(Dimensions.Gap))
-                    OutlinedTextField(
-                        value = custom,
-                        onValueChange = { custom = it.filter { c -> c.isDigit() } },
-                        singleLine = true,
-                        label = { Text("Своё значение") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+    if (limitSheet) {
+        LimitSheet(
+            currentLimit = settings.translateLimitChars,
+            onDismiss = { limitSheet = false },
+            onSave = { value ->
+                limitSheet = false
+                scope.launch { app.settings.setTranslateLimitChars(value) }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val value = custom.toIntOrNull() ?: 0
-                    scope.launch { app.settings.setTranslateLimitChars(value) }
-                    limitDialog = false
-                }) { Text("Сохранить") }
-            },
-            dismissButton = { TextButton(onClick = { limitDialog = false }) { Text("Отмена") } },
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ValueRow(label: String, value: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyMedium)
-        }
-        Text("Изменить", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-    }
-}
-
-@Composable
-private fun ProviderDialog(
+private fun ProviderSheet(
     settings: AppSettings,
     onDismiss: () -> Unit,
     onSave: (String, String, String) -> Unit,
@@ -419,66 +263,124 @@ private fun ProviderDialog(
     var provider by remember { mutableStateOf(preset.id) }
     var url by remember { mutableStateOf(settings.aiBaseUrl.ifBlank { preset.baseUrl }) }
     var model by remember { mutableStateOf(settings.aiModel.ifBlank { preset.defaultModel }) }
-    AlertDialog(
+    val scheme = MaterialTheme.colorScheme
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Провайдер ИИ") },
-        text = {
-            Column {
-                for (p in AiProviders.all) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = provider == p.id,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    provider = p.id
-                                    url = p.baseUrl
-                                    model = p.defaultModel
-                                },
-                            )
-                            .padding(vertical = Dimensions.GapHalf),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = provider == p.id, onClick = null)
-                        Text(p.title, modifier = Modifier.padding(start = Dimensions.CardPadding))
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(
+            topStart = Dimensions.CornerExtraLarge,
+            topEnd = Dimensions.CornerExtraLarge,
+        ),
+        containerColor = scheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(
+                    start = Dimensions.SheetPad,
+                    end = Dimensions.SheetPad,
+                    bottom = Dimensions.ScreenWide,
+                ),
+        ) {
+            Text(
+                text = "Провайдер ИИ",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
+            )
+            Spacer(Modifier.height(Dimensions.CardPadding))
+            for (p in AiProviders.all) {
+                val selected = provider == p.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.RadioButton) {
+                            provider = p.id
+                            url = p.baseUrl
+                            model = p.defaultModel
+                        }
+                        .heightIn(min = Dimensions.Touch)
+                        .padding(horizontal = Dimensions.GapHalf, vertical = Dimensions.CardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = p.title,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = scheme.onSurface,
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Выбрано",
+                            tint = scheme.primary,
+                            modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                        )
                     }
                 }
-                Spacer(Modifier.height(Dimensions.Gap))
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    singleLine = true,
-                    label = { Text("Адрес API") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(Dimensions.Gap))
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    singleLine = true,
-                    label = { Text("Модель") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
-        },
-        confirmButton = { TextButton(onClick = { onSave(provider, url, model) }) { Text("Сохранить") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-    )
+            Spacer(Modifier.height(Dimensions.CardPadding))
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                label = { Text("Адрес API") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Dimensions.CardPadding))
+            OutlinedTextField(
+                value = model,
+                onValueChange = { model = it },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                label = { Text("Модель") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Dimensions.Screen))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
+            ) {
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = Dimensions.Touch),
+                ) { Text("Отмена") }
+                Button(
+                    onClick = { onSave(provider, url, model) },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = Dimensions.Touch),
+                ) { Text("Сохранить") }
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModelsDialog(
+private fun ModelsSheet(
     app: App,
     settings: AppSettings,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var custom by remember { mutableStateOf("") }
+    val scheme = MaterialTheme.colorScheme
 
     LaunchedEffect(Unit) {
         val cfg = app.translationEngine.configOf(settings.toTranslationSettings())
@@ -489,66 +391,215 @@ private fun ModelsDialog(
         loading = false
     }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Модель") },
-        text = {
-            Column {
-                if (loading) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.height(Dimensions.Screen))
-                        Text("  Загружаю список моделей…", style = MaterialTheme.typography.bodySmall)
-                    }
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(
+            topStart = Dimensions.CornerExtraLarge,
+            topEnd = Dimensions.CornerExtraLarge,
+        ),
+        containerColor = scheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(
+                    start = Dimensions.SheetPad,
+                    end = Dimensions.SheetPad,
+                    bottom = Dimensions.ScreenWide,
+                ),
+        ) {
+            Text(
+                text = "Модель",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
+            )
+            Spacer(Modifier.height(Dimensions.CardPadding))
+            if (loading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimensions.CardPadding),
+                    modifier = Modifier.padding(vertical = Dimensions.Gap),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(Dimensions.FloatingBarIcon))
+                    Text("Загружаю список моделей…", style = MaterialTheme.typography.bodyMedium)
                 }
-                error?.let {
-                    Text("Список моделей не получен: $it", style = MaterialTheme.typography.bodySmall)
-                }
-                for (m in models) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = false,
-                                role = Role.RadioButton,
-                                onClick = { onPick(m) },
-                            )
-                            .padding(vertical = Dimensions.GapHalf),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = false, onClick = null)
-                        Text(m, modifier = Modifier.padding(start = Dimensions.CardPadding))
-                    }
-                }
-                Spacer(Modifier.height(Dimensions.Gap))
-                OutlinedTextField(
-                    value = custom,
-                    onValueChange = { custom = it },
-                    singleLine = true,
-                    label = { Text("Другая модель…") },
-                    modifier = Modifier.fillMaxWidth(),
+            }
+            error?.let {
+                Text(
+                    text = "Список моделей не получен: $it",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = Dimensions.GapHalf),
                 )
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = custom.isNotBlank(),
-                onClick = { scope.launch { onPick(custom.trim()) } },
-            ) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-    )
+            for (m in models) {
+                val selected = m == settings.aiModel
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.RadioButton) { onPick(m) }
+                        .heightIn(min = Dimensions.Touch)
+                        .padding(horizontal = Dimensions.GapHalf, vertical = Dimensions.CardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = m,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Выбрано",
+                            tint = scheme.primary,
+                            modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(Dimensions.CardPadding))
+            OutlinedTextField(
+                value = custom,
+                onValueChange = { custom = it },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                label = { Text("Другая модель…") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Dimensions.Screen))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
+            ) {
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = Dimensions.Touch),
+                ) { Text("Отмена") }
+                Button(
+                    enabled = custom.isNotBlank(),
+                    onClick = { onPick(custom.trim()) },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = Dimensions.Touch),
+                ) { Text("Сохранить") }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LimitSheet(
+    currentLimit: Int,
+    onDismiss: () -> Unit,
+    onSave: (Int) -> Unit,
+) {
+    var custom by remember { mutableStateOf(currentLimit.toString()) }
+    val scheme = MaterialTheme.colorScheme
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(
+            topStart = Dimensions.CornerExtraLarge,
+            topEnd = Dimensions.CornerExtraLarge,
+        ),
+        containerColor = scheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(
+                    start = Dimensions.SheetPad,
+                    end = Dimensions.SheetPad,
+                    bottom = Dimensions.ScreenWide,
+                ),
+        ) {
+            Text(
+                text = "Дневной лимит символов",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
+            )
+            Spacer(Modifier.height(Dimensions.CardPadding))
+            for ((value, label) in LIMIT_PRESETS) {
+                val selected = currentLimit == value
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.RadioButton) { onSave(value) }
+                        .heightIn(min = Dimensions.Touch)
+                        .padding(horizontal = Dimensions.GapHalf, vertical = Dimensions.CardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Выбрано",
+                            tint = scheme.primary,
+                            modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(Dimensions.CardPadding))
+            OutlinedTextField(
+                value = custom,
+                onValueChange = { custom = it.filter { c -> c.isDigit() } },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                label = { Text("Своё значение") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Dimensions.Screen))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
+            ) {
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = Dimensions.Touch),
+                ) { Text("Отмена") }
+                Button(
+                    onClick = { onSave(custom.toIntOrNull() ?: 0) },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = Dimensions.Touch),
+                ) { Text("Сохранить") }
+            }
+        }
+    }
 }
 
 private fun langLabel(code: String): String =
     TranslateLangs.options.firstOrNull { it.first == code }?.second ?: code
-
-@Composable
-private fun AiSectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = Dimensions.Screen, top = Dimensions.CardPadding, bottom = Dimensions.GapHalf),
-    )
-}
