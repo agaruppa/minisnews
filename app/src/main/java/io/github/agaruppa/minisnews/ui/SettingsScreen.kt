@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -79,12 +78,10 @@ private val INTERVALS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(app: App, onOpenSection: (SettingSection) -> Unit) {
-    val scrollBehavior = rememberMinisTopBarScrollBehavior()
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            MinisMediumTopAppBar(title = "Настройки", scrollBehavior = scrollBehavior)
+            MinisRootTopAppBar(title = "Настройки")
         },
     ) { padding ->
         LazyColumn(

@@ -89,6 +89,8 @@ class App : Application() {
         database = AppDatabase.build(this)
         http = HttpClient.create()
         settings = SettingsRepository(this)
+        // Разовая миграция 0.1.2: старый дефолт темы «launcher» (палитра лончера) → «dynamic».
+        appScope.launch { settings.migrateThemeModeDefault() }
         feedRepository = FeedRepository(database)
         fetcher = FeedFetcher(http)
         parser = FeedParser()

@@ -123,8 +123,11 @@ enum class Setting(
     LIST_SWIPE_BOTTOM("list_swipe_bottom", SettingType.STRING, "next_feed", SettingSection.GESTURES),
 
     // --- 5.4: отображение и облик ---
-    /** Тема: launcher — из Minis Launcher, system — по системе, light / dark — вручную. */
-    THEME_MODE("theme_mode", SettingType.STRING, "launcher", SettingSection.DISPLAY),
+    /**
+     * Тема: dynamic — «Обои» (Material You, Android 12+; по умолчанию), launcher — из
+     * Minis Launcher, system — по системе, light / dark — вручную.
+     */
+    THEME_MODE("theme_mode", SettingType.STRING, "dynamic", SettingSection.DISPLAY),
 
     /** Размер текста интерфейса, % (85…130). */
     UI_TEXT_SCALE("ui_text_scale", SettingType.INT, 100, SettingSection.DISPLAY),
@@ -204,6 +207,15 @@ enum class Setting(
     ),
     LAUNCHER_THEME_NIGHT(
         "launcher_theme_night", SettingType.INT, -1, SettingSection.SERVICE,
+        backupEligible = false, service = true,
+    ),
+
+    /**
+     * Отметка разовой миграции темы (0.1.2): сохранённое «launcher» — старый дефолт —
+     * один раз переписывается на «dynamic». Дальше выбор пользователя не трогаем.
+     */
+    THEME_MODE_MIGRATED(
+        "theme_mode_migrated", SettingType.BOOL, false, SettingSection.SERVICE,
         backupEligible = false, service = true,
     ),
     ;

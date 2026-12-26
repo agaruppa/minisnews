@@ -48,15 +48,18 @@ fun minisColorScheme(palette: MinisPalette): ColorScheme {
     val primaryContainer = lerp(surface, primary, 0.22f)
     val onPrimaryContainer = onSurface
 
-    // secondary — приглушённый primary; tertiary — сдвиг его оттенка по кругу.
-    val secondary = lerp(primary, surface, 0.35f)
+    // secondary / tertiary — нейтральные производные primary, без «соседних» оттенков:
+    // secondary = primary с насыщенностью ×0.35, tertiary = primary с насыщенностью ×0.5 и
+    // сдвигом оттенка не больше 15°. Контейнеры — слабая примесь primary к поверхности
+    // (10–16 %), чтобы плашки не спорили с акцентом.
+    val secondary = desaturate(primary, 0.35f)
     val onSecondary = onPrimary
-    val secondaryContainer = lerp(surface, primary, 0.14f)
+    val secondaryContainer = lerp(surface, primary, 0.12f)
     val onSecondaryContainer = onSurface
 
-    val tertiary = shiftHue(primary, if (dark) -45f else 45f)
+    val tertiary = desaturate(shiftHue(primary, if (dark) -12f else 12f), 0.5f)
     val onTertiary = onPrimary
-    val tertiaryContainer = lerp(surface, tertiary, 0.16f)
+    val tertiaryContainer = lerp(surface, tertiary, 0.14f)
     val onTertiaryContainer = onSurface
 
     val error = if (dark) Color(0xFFFFB4AB) else Color(0xFFB3261E)
@@ -165,26 +168,30 @@ fun minisColorScheme(palette: MinisPalette, dynamic: Boolean): ColorScheme {
     }
 }
 
-/** Сдвиг оттенка цвета по кругу HSV (для `tertiary`: тот же тон, что primary, но соседний). */
-private fun shiftHue(color: Color, degrees: Float): Color {
+/** Оттенок/насыщенность/яркость цвета в HSV (h — градусы 0…360, s и v — 0…1). */
+private fun hsvOf(color: Color): FloatArray {
     val r = color.red
     val g = color.green
     val b = color.blue
     val max = maxOf(r, g, b)
     val min = minOf(r, g, b)
     val d = max - min
-    var h = when {
+    val h = when {
         d == 0f -> 0f
         max == r -> ((g - b) / d) % 6f
         max == g -> ((b - r) / d) + 2f
         else -> ((r - g) / d) + 4f
     } * 60f
-    h = ((h + degrees) % 360f + 360f) % 360f
     val s = if (max == 0f) 0f else d / max
-    val v = max
-    val c = v * s
+    return floatArrayOf(((h % 360f) + 360f) % 360f, s, max)
+}
+
+/** Цвет из HSV (h — градусы, s и v — 0…1). */
+private fun fromHsv(hue: Float, saturation: Float, value: Float, alpha: Float): Color {
+    val h = ((hue % 360f) + 360f) % 360f
+    val c = value * saturation
     val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
-    val m = v - c
+    val m = value - c
     val rgb = when {
         h < 60f -> Triple(c, x, 0f)
         h < 120f -> Triple(x, c, 0f)
@@ -193,7 +200,19 @@ private fun shiftHue(color: Color, degrees: Float): Color {
         h < 300f -> Triple(x, 0f, c)
         else -> Triple(c, 0f, x)
     }
-    return Color(rgb.first + m, rgb.second + m, rgb.third + m, color.alpha)
+    return Color(rgb.first + m, rgb.second + m, rgb.third + m, alpha)
+}
+
+/** Сдвиг оттенка цвета по кругу HSV (для `tertiary` — не больше ±15°). */
+private fun shiftHue(color: Color, degrees: Float): Color {
+    val hsv = hsvOf(color)
+    return fromHsv(hsv[0] + degrees, hsv[1], hsv[2], color.alpha)
+}
+
+/** Приглушение цвета: насыщенность HSV умножается на [factor] (0 — серый, 1 — как было). */
+private fun desaturate(color: Color, factor: Float): Color {
+    val hsv = hsvOf(color)
+    return fromHsv(hsv[0], (hsv[1] * factor).coerceIn(0f, 1f), hsv[2], color.alpha)
 }
 
 /**

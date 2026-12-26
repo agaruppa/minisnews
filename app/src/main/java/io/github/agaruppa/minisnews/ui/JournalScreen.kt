@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AddCircle
@@ -224,15 +223,12 @@ fun JournalScreen(
         if (nearEnd && rows.isNotEmpty() && articles.size >= query.limit) state.loadMore()
     }
 
-    val scrollBehavior = rememberMinisTopBarScrollBehavior()
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            MinisMediumTopAppBar(
+            MinisRootTopAppBar(
                 title = "Лента",
                 badgeCount = if (ui.unreadBadgePanel) unreadTotal else 0,
-                scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(onClick = { state.markAllRead() }) {
                         Icon(Icons.Default.Done, contentDescription = "Прочитать всё")

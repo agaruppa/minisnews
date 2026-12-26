@@ -335,9 +335,10 @@ internal fun ReaderSettingsSection(
 // --- 5.4 Отображение и Облик -------------------------------------------------
 
 private val THEME_MODES = listOf(
-    "launcher" to "Как в лончере",
-    "system" to "По системе",
+    // «Обои» — режим по умолчанию (0.1.2), поэтому он первым в списке.
     "dynamic" to "Обои",
+    "system" to "По системе",
+    "launcher" to "Как в лончере",
     "light" to "Светлая",
     "dark" to "Тёмная",
 )

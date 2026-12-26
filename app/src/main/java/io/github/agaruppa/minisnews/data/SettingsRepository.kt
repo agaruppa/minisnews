@@ -23,8 +23,8 @@ data class AppSettings(
     val refreshIntervalMinutes: Int = -1,
     val wifiOnly: Boolean = false,
     val refreshOnOpen: Boolean = true,
-    /** launcher — тема из Minis Launcher; system — по системе; light/dark — вручную. */
-    val themeMode: String = "launcher",
+    /** dynamic — «Обои» (Material You); launcher — из Minis Launcher; system/light/dark. */
+    val themeMode: String = "dynamic",
     /** Очистка кэша: статьи старше стольких дней (0 — не чистить). */
     val cleanupDays: Int = 30,
     /** Автоудаление старых статей (5.5, этап 6b). */
@@ -169,6 +169,9 @@ data class TranslationUsage(
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "minisnews_settings")
 
+/** Прежний дефолт темы (0.1.1 и раньше): палитра Minis Launcher. */
+private const val LEGACY_THEME_MODE = "launcher"
+
 /**
  * Фасад настроек (П1, П3): чтение и запись идут через реестр [Setting] и [SettingsStore],
  * своих ключей DataStore здесь больше нет. Типизированные сеттеры — тонкие обёртки над
@@ -202,6 +205,22 @@ class SettingsRepository(private val context: Context) {
     suspend fun setRefreshOnOpen(enabled: Boolean) = put(Setting.REFRESH_ON_OPEN, enabled)
 
     suspend fun setThemeMode(mode: String) = put(Setting.THEME_MODE, mode)
+
+    /**
+     * Разовая миграция темы 0.1.2: старый дефолт «launcher» (палитра лончера, у владельца
+     * зелёная) переписывается на новый дефолт «dynamic» — один раз, по отметке
+     * [Setting.THEME_MODE_MIGRATED]. Ключ, которого в prefs нет, не трогаем: он и так
+     * читается как новый дефолт. Дальнейший выбор пользователя миграция не меняет.
+     */
+    suspend fun migrateThemeModeDefault() {
+        val p = store.read()
+        if (p.bool(Setting.THEME_MODE_MIGRATED)) return
+        val stored = p[SettingKeys.string(Setting.THEME_MODE)]
+        store.edit { prefs ->
+            if (stored == LEGACY_THEME_MODE) prefs.write(Setting.THEME_MODE, Setting.THEME_MODE.default as String)
+            prefs.write(Setting.THEME_MODE_MIGRATED, true)
+        }
+    }
 
     suspend fun setCleanupDays(days: Int) = put(Setting.CLEANUP_DAYS, days.coerceAtLeast(0))
 

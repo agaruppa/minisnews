@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +29,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +49,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,8 +135,8 @@ fun SubscriptionsScreen(app: App) {
     if (showImportOpml) {
         AlertDialog(
             onDismissRequest = { showImportOpml = false },
-            title = { Text("Импорт OPML") },
-            text = { Text("Выберите файл OPML или вставьте текст из буфера обмена. Файл можно открыть и из файлового менеджера: «Открыть с помощью» → Minis News.") },
+            title = { Text("Импорт подписок") },
+            text = { Text("Файл .opml или .xml — или текст списка из буфера обмена.") },
             confirmButton = {
                 TextButton(onClick = {
                     showImportOpml = false
@@ -180,14 +181,11 @@ fun SubscriptionsScreen(app: App) {
         }
     }
 
-    val scrollBehavior = rememberMinisTopBarScrollBehavior()
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            MinisMediumTopAppBar(
+            MinisRootTopAppBar(
                 title = "Подписки",
-                scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(onClick = { showAddFolder = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Новая папка")
@@ -201,13 +199,6 @@ fun SubscriptionsScreen(app: App) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Ещё")
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Импорт OPML") },
-                                onClick = {
-                                    menu = false
-                                    showImportOpml = true
-                                },
-                            )
                             DropdownMenuItem(
                                 text = { Text("Экспорт OPML") },
                                 enabled = feeds.isNotEmpty(),
@@ -246,9 +237,11 @@ fun SubscriptionsScreen(app: App) {
                     EmptyState(
                         icon = Icons.AutoMirrored.Filled.List,
                         title = "Каналов пока нет",
-                        text = "Нажмите «Канал» — можно вставить адрес сайта или ссылку на ленту.",
+                        text = "Добавьте канал по адресу сайта или импортируйте готовый список подписок из OPML.",
                         actionLabel = "Добавить канал",
                         onAction = { showAddFeed = true },
+                        secondaryLabel = "Импорт OPML",
+                        onSecondary = { showImportOpml = true },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -258,6 +251,24 @@ fun SubscriptionsScreen(app: App) {
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = Dimensions.PageBottom),
                     ) {
+                        // Импорт подписок — первой строкой списка, всегда на виду.
+                        item(key = "import-opml") {
+                            FilledTonalButton(
+                                onClick = { showImportOpml = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf)
+                                    .heightIn(min = Dimensions.Touch),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.List,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(Dimensions.IconSmall),
+                                )
+                                Spacer(Modifier.width(Dimensions.Gap))
+                                Text("Импорт подписок из OPML")
+                            }
+                        }
                         if (noFolder.isNotEmpty()) {
                             item(key = "hdr-none") {
                                 Text(
