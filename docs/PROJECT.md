@@ -308,10 +308,10 @@ Gradle-модуль один (`:app`), границы держит не комп
 - Kotlin 2.x, Jetpack Compose (Material 3), Room, OkHttp, jsoup, Coil, WorkManager, XmlPullParser (SDK), kotlinx.serialization для JSON.
 - Без Koin/DI-фреймворка (ручной конструктор зависимостей), без SQLDelight, без Paging, без media3, без Firebase, без Glance.
 - Ожидаемый APK: 5–7 МБ (для сравнения: MyNews — 15.8 МБ, Minis Launcher — 3 МБ, Minis Weather — 0.55 МБ).
-- Репозиторий — на `debian-home` (рядом с MyNews: `~/dev/minisnews`); сборка и тесты — на Mac mini (JDK 21, Android SDK), как у MyNews: рабочая копия на Mac, синхронизация с `debian-home`, CI не используется.
+- Репозиторий — `agaruppa/minisnews` (клон на `debian-home`: `~/dev/minisnews`, на Mac: `~/dev/minis/minisnews`); разработка и тесты — на Mac mini (JDK 21, Android SDK), синхронизация через GitHub (`git push` → `git pull`), CI не используется.
 - Release-подпись своим ключом (как Minis Launcher), публикация — в собственный F-Droid-репозиторий и GitHub-релиз.
 - Тесты: юнит-тесты парсера RSS/Atom, AdStrip (перенесённые из MyNews), квоты/журнала, промпта; UI-проверки вручную.
-- Корпус для проверки качества очистки: ~134 скачанные страницы из `debian-home:~/dev/mynews/feed-audit/dump`.
+- Корпус для проверки качества очистки: ~134 скачанные страницы из `debian-home:~/dev/minisnews-corpus` (перенесён из архива MyNews).
 - Манифест: `allowBackup="false"`; ключ ИИ хранится в зашифрованных настройках и исключается из JSON-бэкапа.
 - Планировщик — только WorkManager (точные будильники на Android 14+ требуют отдельного разрешения и не нужны для новостей).
 
