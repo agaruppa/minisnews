@@ -195,3 +195,22 @@ private fun shiftHue(color: Color, degrees: Float): Color {
     }
     return Color(rgb.first + m, rgb.second + m, rgb.third + m, color.alpha)
 }
+
+/**
+ * Подсветка читалки (5.3, «Тема чтения»): три фиксированные пары «фон / текст / вторичный»
+ * для светлой, тёмной и сепии. Раньше hex-числа жили прямо в `ReaderScreen.kt` — теперь
+ * это токены темы, рядом с остальными цветами приложения.
+ */
+object ReaderPalette {
+    val LightBackground = Color(0xFFFFFFFF)
+    val LightText = Color(0xFF1A1A1A)
+    val LightSecondary = Color(0xFF5A5A5A)
+
+    val DarkBackground = Color(0xFF121212)
+    val DarkText = Color(0xFFE6E6E6)
+    val DarkSecondary = Color(0xFFA8A8A8)
+
+    val SepiaBackground = Color(0xFFF4ECD8)
+    val SepiaText = Color(0xFF3B3226)
+    val SepiaSecondary = Color(0xFF6B5B45)
+}

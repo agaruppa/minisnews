@@ -6,16 +6,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
@@ -44,6 +44,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.SavedSearch
@@ -194,10 +197,13 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
             HorizontalDivider()
 
             if (busy) {
+                // Статус поиска — liveRegion: TalkBack объявляет «Ищу…» сам.
                 Text(
                     text = "Ищу…",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+                    modifier = Modifier
+                        .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             when {

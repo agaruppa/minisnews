@@ -3,13 +3,13 @@ package io.github.agaruppa.minisnews.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,8 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +51,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -69,6 +73,7 @@ import io.github.agaruppa.minisnews.data.MarkdownExport
 import io.github.agaruppa.minisnews.parse.ArticleBlock
 import io.github.agaruppa.minisnews.parse.TextRun
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
+import io.github.agaruppa.minisnews.ui.theme.ReaderPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,7 +106,8 @@ fun ReaderScreen(
     val ui by state.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    val snackbar = remember { SnackbarHostState() }
+    // Снэкбар один на приложение — состояние из AppNav (этап 3).
+    val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -221,7 +227,8 @@ fun ReaderScreen(
                     IconButton(onClick = { state.toggleStar() }) {
                         Icon(
                             Icons.Default.Star,
-                            contentDescription = "Звезда",
+                            contentDescription = if (ui.isStarred) "Убрать из избранного"
+                            else "В избранное",
                             tint = if (ui.isStarred) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.outline,
                         )
@@ -261,7 +268,6 @@ fun ReaderScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when {
@@ -305,6 +311,8 @@ fun ReaderScreen(
                                     ?: "(без заголовка)",
                                 style = readerStyle.title,
                                 fontWeight = FontWeight.Bold,
+                                // Доступность: TalkBack читает заголовок статьи как заголовок.
+                                modifier = Modifier.semantics { heading() },
                             )
                             Spacer(Modifier.height(Dimensions.Gap))
                             Text(
@@ -321,16 +329,17 @@ fun ReaderScreen(
                         }
                     }
                     item(key = "translate") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Dimensions.readerMargin(readerStyle.marginDp), vertical = Dimensions.GapHalf),
-                        ) {
+                        ReaderPanel(marginDp = readerStyle.marginDp) {
                             when {
-                                ui.translating -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                // Статус перевода — liveRegion: TalkBack сам объявляет смену.
+                                ui.translating -> Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                ) {
                                     CircularProgressIndicator(modifier = Modifier.size(Dimensions.IconSmall), strokeWidth = Dimensions.Stroke)
+                                    Spacer(Modifier.size(Dimensions.GapHalf))
                                     Text(
-                                        text = "  Перевожу…",
+                                        text = "Перевожу…",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -356,6 +365,7 @@ fun ReaderScreen(
                                     text = "Перевод не удался: $message",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
                                 )
                                 if (!ui.translating) {
                                     TextButton(onClick = { state.translate() }) { Text("Повторить") }
@@ -375,17 +385,16 @@ fun ReaderScreen(
                     }
                     if (ui.canLoadFullText || ui.loadingFullText || ui.fullTextError != null) {
                         item(key = "fulltext") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = Dimensions.readerMargin(readerStyle.marginDp), vertical = Dimensions.GapHalf),
-                            ) {
+                            ReaderPanel(marginDp = readerStyle.marginDp) {
                                 if (ui.loadingFullText) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    ) {
                                         CircularProgressIndicator(modifier = Modifier.size(Dimensions.IconSmall), strokeWidth = Dimensions.Stroke)
-                                        Spacer(Modifier.height(Dimensions.GapHalf))
+                                        Spacer(Modifier.size(Dimensions.GapHalf))
                                         Text(
-                                            text = "  Загружаю полный текст…",
+                                            text = "Загружаю полный текст…",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -401,6 +410,7 @@ fun ReaderScreen(
                                         text = "Не удалось загрузить: $message",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
                                     )
                                     if (ui.canLoadFullText) {
                                         TextButton(onClick = { state.loadFullText() }) {
@@ -464,14 +474,12 @@ fun ReaderScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = readerStyle.text,
                                 )
-                                if (!ui.url.isNullOrBlank()) {
+                                ui.url?.takeIf { it.isNotBlank() }?.let { url ->
                                     Spacer(Modifier.height(Dimensions.CardPadding))
-                                    Text(
-                                        text = "Открыть в браузере",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable { openUrl(ui.url!!) },
-                                    )
+                                    // TextButton, а не Text+clickable: зона касания 48 dp.
+                                    TextButton(onClick = { openUrl(url) }) {
+                                        Text("Открыть в браузере")
+                                    }
                                 }
                             }
                         }
@@ -511,22 +519,23 @@ private fun rememberReaderStyle(ui: ReaderUi): ReaderStyle {
     val family = if (ui.fontMode == ReaderFont.MONO) FontFamily.Monospace else FontFamily.Default
     val weight = if (ui.fontMode == ReaderFont.BOLD) FontWeight.Bold else null
 
+    // Подсветка (тема чтения) — из токенов ReaderPalette, а не из hex в экране.
     val background: Color? = when (ui.readerTheme) {
-        ReaderTheme.LIGHT -> Color(0xFFFFFFFF)
-        ReaderTheme.DARK -> Color(0xFF121212)
-        ReaderTheme.SEPIA -> Color(0xFFF4ECD8)
+        ReaderTheme.LIGHT -> ReaderPalette.LightBackground
+        ReaderTheme.DARK -> ReaderPalette.DarkBackground
+        ReaderTheme.SEPIA -> ReaderPalette.SepiaBackground
         else -> null // как в приложении
     }
     val text = when (ui.readerTheme) {
-        ReaderTheme.LIGHT -> Color(0xFF1A1A1A)
-        ReaderTheme.DARK -> Color(0xFFE6E6E6)
-        ReaderTheme.SEPIA -> Color(0xFF3B3226)
+        ReaderTheme.LIGHT -> ReaderPalette.LightText
+        ReaderTheme.DARK -> ReaderPalette.DarkText
+        ReaderTheme.SEPIA -> ReaderPalette.SepiaText
         else -> scheme.onSurface
     }
     val secondary = when (ui.readerTheme) {
-        ReaderTheme.LIGHT -> Color(0xFF5A5A5A)
-        ReaderTheme.DARK -> Color(0xFFA8A8A8)
-        ReaderTheme.SEPIA -> Color(0xFF6B5B45)
+        ReaderTheme.LIGHT -> ReaderPalette.LightSecondary
+        ReaderTheme.DARK -> ReaderPalette.DarkSecondary
+        ReaderTheme.SEPIA -> ReaderPalette.SepiaSecondary
         else -> scheme.onSurfaceVariant
     }
     fun TextStyle.scaled(): TextStyle = copy(
@@ -549,6 +558,29 @@ private fun rememberReaderStyle(ui: ReaderUi): ReaderStyle {
         marginDp = ui.marginsDp.coerceIn(0, 64),
         showImages = ui.showImages,
     )
+}
+
+/**
+ * Панель служебных блоков читалки (перевод, ИИ-очистка, полный текст): карточка
+ * `surfaceContainerLow` со скруглением `shapes.medium`, поля — [Dimensions.CardPadding].
+ * Один вид на все блоки, чтобы кнопки и сообщения не «плавали» по экрану.
+ */
+@Composable
+private fun ReaderPanel(marginDp: Int, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimensions.readerMargin(marginDp), vertical = Dimensions.GapHalf),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimensions.CardPadding),
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -630,8 +662,10 @@ private fun RunsText(
     val text: AnnotatedString = remember(runs, linkColor) {
         buildAnnotatedString {
             for (run in runs) {
-                val isLink = run.linkUrl != null
-                if (isLink) pushStringAnnotation(tag = "URL", annotation = run.linkUrl!!)
+                // Без `!!`: адрес ссылки берём один раз и в не-null виде (этап 3).
+                val linkUrl = run.linkUrl
+                val isLink = linkUrl != null
+                if (linkUrl != null) pushStringAnnotation(tag = "URL", annotation = linkUrl)
                 pushStyle(
                     SpanStyle(
                         fontWeight = if (run.bold) FontWeight.Bold else null,

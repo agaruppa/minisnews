@@ -8,31 +8,33 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -45,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +86,8 @@ fun SubscriptionsScreen(app: App) {
     val message by state.message.collectAsStateWithLifecycle()
     // «Уменьшить анимацию» (5.4): полоса обновления не бежит, остаётся только счётчик.
     val prefs by app.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
-    val snackbar = remember { SnackbarHostState() }
+    // Снэкбар один на приложение — состояние из AppNav (этап 3).
+    val snackbar = LocalSnackbarHostState.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -149,11 +153,30 @@ fun SubscriptionsScreen(app: App) {
         )
     }
 
+    // Сообщения экрана. Ошибки обновления (и неудачное добавление канала) — снекбар
+    // с кнопкой «Повторить», а не просто строка текста: тап повторяет обновление всех каналов.
     LaunchedEffect(message) {
-        val m = message
-        if (m != null) {
-            snackbar.showSnackbar(m)
-            state.clearMessage()
+        val m = message ?: return@LaunchedEffect
+        val retryable = m.startsWith("Канал добавлен, но загрузка не удалась") ||
+            m.startsWith("Не удалось")
+        val result = snackbar.showSnackbar(
+            message = m,
+            actionLabel = if (retryable) "Повторить" else null,
+        )
+        if (retryable && result == SnackbarResult.ActionPerformed) state.refreshAll()
+        state.clearMessage()
+    }
+
+    // Итог обновления с ошибками: «Не обновились каналы: N» + «Повторить».
+    var reportedFailures by remember { mutableStateOf(0) }
+    LaunchedEffect(refresh.running, refresh.failures) {
+        if (!refresh.running && refresh.failures > 0 && refresh.failures != reportedFailures) {
+            reportedFailures = refresh.failures
+            val result = snackbar.showSnackbar(
+                message = "Не обновились каналы: ${refresh.failures}",
+                actionLabel = "Повторить",
+            )
+            if (result == SnackbarResult.ActionPerformed) state.refreshAll()
         }
     }
 
@@ -205,7 +228,6 @@ fun SubscriptionsScreen(app: App) {
                 text = { Text("Канал") },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             RefreshStrip(
@@ -263,7 +285,6 @@ fun SubscriptionsScreen(app: App) {
                                     onRefresh = { state.refreshFeed(feed) },
                                     onDelete = { deleteFeed = feed },
                                 )
-                                HorizontalDivider()
                             }
                         }
                         for (folder in sortedFolders) {
@@ -329,7 +350,6 @@ fun SubscriptionsScreen(app: App) {
                                     onRefresh = { state.refreshFeed(feed) },
                                     onDelete = { deleteFeed = feed },
                                 )
-                                HorizontalDivider()
                             }
                         }
                     }
@@ -491,95 +511,115 @@ private fun FeedRow(
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Row(
+    // Карточка канала (этап 3): shapes.medium, surfaceContainerHigh для непрочитанных
+    // и surfaceContainerLow для прочитанных, зазор 8 dp (по 4 dp сверху и снизу).
+    // Разделителей между строками нет — границу держит цвет контейнера.
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = if (unread > 0) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                start = Dimensions.Screen,
-                end = Dimensions.GapHalf,
-                top = Dimensions.CardPadding,
-                bottom = Dimensions.CardPadding,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = (feed.title?.takeIf { it.isNotBlank() } ?: feed.url) +
-                    if (unread > 0) "  ·  $unread" else "",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = feed.url,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (feed.dailyQuota > 0) {
-                    "Квота: ${feed.dailyQuota} в день · сегодня $today"
-                } else {
-                    "Квота: без ограничения · сегодня $today"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!feed.error.isNullOrBlank()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimensions.CardPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Ошибка: ${feed.error}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 3,
+                    text = (feed.title?.takeIf { it.isNotBlank() } ?: feed.url) +
+                        if (unread > 0) "  ·  $unread" else "",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                    text = feed.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (feed.dailyQuota > 0) {
+                        "Квота: ${feed.dailyQuota} в день · сегодня $today"
+                    } else {
+                        "Квота: без ограничения · сегодня $today"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // Ошибка обновления канала: значок, текст и «Повторить» — а не строка текста.
+                if (!feed.error.isNullOrBlank()) {
+                    Spacer(Modifier.height(Dimensions.GapHalf))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Ошибка обновления",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(Dimensions.IconSmall),
+                        )
+                        Spacer(Modifier.width(Dimensions.GapHalf))
+                        Text(
+                            text = feed.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    TextButton(onClick = onRefresh) { Text("Повторить") }
+                }
             }
-        }
-        // Якорь: DropdownMenu в Row без Box встаёт не к своей кнопке (замечание приёмки).
-        Box {
-            IconButton(onClick = { menu = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Действия")
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text("Обновить канал") },
-                    onClick = {
-                        menu = false
-                        onRefresh()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Квота в день…") },
-                    onClick = {
-                        menu = false
-                        onQuota()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Переименовать") },
-                    onClick = {
-                        menu = false
-                        onRename()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Перенести в папку") },
-                    onClick = {
-                        menu = false
-                        onMove()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Удалить") },
-                    onClick = {
-                        menu = false
-                        onDelete()
-                    },
-                )
+            // Якорь: DropdownMenu в Row без Box встаёт не к своей кнопке (замечание приёмки).
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Действия")
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Обновить канал") },
+                        onClick = {
+                            menu = false
+                            onRefresh()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Квота в день…") },
+                        onClick = {
+                            menu = false
+                            onQuota()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Переименовать") },
+                        onClick = {
+                            menu = false
+                            onRename()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Перенести в папку") },
+                        onClick = {
+                            menu = false
+                            onMove()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Удалить") },
+                        onClick = {
+                            menu = false
+                            onDelete()
+                        },
+                    )
+                }
             }
         }
     }

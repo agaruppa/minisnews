@@ -41,6 +41,13 @@ object Dimensions {
     /** Поля пустых состояний и широких блоков (24). */
     val ScreenWide = 24.dp
 
+    /** Скругления Material 3: 4 / 8 / 12 / 16 / 24 dp — их берёт `Shape.kt`. */
+    val CornerExtraSmall = 4.dp
+    val CornerSmall = 8.dp
+    val CornerMedium = 12.dp
+    val CornerLarge = 16.dp
+    val CornerExtraLarge = 24.dp
+
     /** Нижний отступ прокручиваемого содержимого (32). */
     val PageBottom = 32.dp
 

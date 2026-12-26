@@ -23,6 +23,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -119,88 +120,92 @@ fun AppNav(app: App) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val wide = maxWidth >= Dimensions.RailBreakpoint
         val topLevel = current.topLevel
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            // Отступы системных полос раздают сами экраны (их шапки и Scaffold), поэтому
-            // внешний Scaffold добавляет только высоту навигации.
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                if (topLevel && !wide) {
-                    MinisNavigationBar(current = current.tab, onSelect = selectTab)
-                }
-            },
-            snackbarHost = { SnackbarHost(snackbar) },
-        ) { padding ->
-            Row(modifier = Modifier.fillMaxSize().padding(padding)) {
-                if (topLevel && wide) {
-                    MinisNavigationRail(current = current.tab, onSelect = selectTab)
-                }
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    AnimatedContent(
-                        targetState = current,
-                        modifier = Modifier.fillMaxSize(),
-                        transitionSpec = {
-                            when {
-                                // 5.4 «Уменьшить анимацию» — переходы не проигрываются.
-                                settings.reduceMotion ->
-                                    EnterTransition.None togetherWith ExitTransition.None
+        // Единственный SnackbarHost приложения живёт в этом Scaffold; экраны получают его
+        // состояние через LocalSnackbarHostState — позиция и отступы у всех одинаковые.
+        CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                // Отступы системных полос раздают сами экраны (их шапки и Scaffold), поэтому
+                // внешний Scaffold добавляет только высоту навигации.
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    if (topLevel && !wide) {
+                        MinisNavigationBar(current = current.tab, onSelect = selectTab)
+                    }
+                },
+                snackbarHost = { SnackbarHost(snackbar) },
+            ) { padding ->
+                Row(modifier = Modifier.fillMaxSize().padding(padding)) {
+                    if (topLevel && wide) {
+                        MinisNavigationRail(current = current.tab, onSelect = selectTab)
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        AnimatedContent(
+                            targetState = current,
+                            modifier = Modifier.fillMaxSize(),
+                            transitionSpec = {
+                                when {
+                                    // 5.4 «Уменьшить анимацию» — переходы не проигрываются.
+                                    settings.reduceMotion ->
+                                        EnterTransition.None togetherWith ExitTransition.None
 
-                                // Смена вкладки — короткий fade без сдвига.
-                                initialState.topLevel && targetState.topLevel ->
-                                    fadeIn(tween(TAB_FADE_MS)) togetherWith fadeOut(tween(TAB_FADE_MS))
+                                    // Смена вкладки — короткий fade без сдвига.
+                                    initialState.topLevel && targetState.topLevel ->
+                                        fadeIn(tween(TAB_FADE_MS)) togetherWith fadeOut(tween(TAB_FADE_MS))
 
-                                // Возврат на вкладку с вложенного экрана — обратный слайд.
-                                targetState.topLevel ->
-                                    (slideInHorizontally(tween(SLIDE_MS)) { -it / 4 } +
-                                        fadeIn(tween(SLIDE_MS))) togetherWith
-                                        (slideOutHorizontally(tween(SLIDE_MS)) { it / 4 } +
-                                            fadeOut(tween(SLIDE_MS)))
+                                    // Возврат на вкладку с вложенного экрана — обратный слайд.
+                                    targetState.topLevel ->
+                                        (slideInHorizontally(tween(SLIDE_MS)) { -it / 4 } +
+                                            fadeIn(tween(SLIDE_MS))) togetherWith
+                                            (slideOutHorizontally(tween(SLIDE_MS)) { it / 4 } +
+                                                fadeOut(tween(SLIDE_MS)))
 
-                                // Переход вперёд — слайд влево с растворением.
-                                else ->
-                                    (slideInHorizontally(tween(SLIDE_MS)) { it / 4 } +
-                                        fadeIn(tween(SLIDE_MS))) togetherWith
-                                        (slideOutHorizontally(tween(SLIDE_MS)) { -it / 4 } +
-                                            fadeOut(tween(SLIDE_MS)))
+                                    // Переход вперёд — слайд влево с растворением.
+                                    else ->
+                                        (slideInHorizontally(tween(SLIDE_MS)) { it / 4 } +
+                                            fadeIn(tween(SLIDE_MS))) togetherWith
+                                            (slideOutHorizontally(tween(SLIDE_MS)) { -it / 4 } +
+                                                fadeOut(tween(SLIDE_MS)))
+                                }
+                            },
+                            label = "minis-screen",
+                        ) { screen ->
+                            when (screen) {
+                                Screen.Journal -> JournalScreen(
+                                    app = app,
+                                    state = journalState,
+                                    listState = journalListState,
+                                    onOpenArticle = { push(Screen.Reader(it)) },
+                                    onOpenSubscriptions = { selectTab(MinisTab.SUBSCRIPTIONS) },
+                                )
+
+                                is Screen.Reader -> ReaderScreen(
+                                    app = app,
+                                    articleId = screen.articleId,
+                                    onBack = pop,
+                                    // Свайп «предыдущая / следующая статья» (6a): соседняя статья
+                                    // заменяет текущую в стеке — «Назад» возвращает в журнал.
+                                    onOpenArticle = { id -> stack = stack.dropLast(1) + Screen.Reader(id) },
+                                )
+
+                                Screen.Search -> SearchScreen(
+                                    app = app,
+                                    onOpenArticle = { push(Screen.Reader(it)) },
+                                )
+
+                                Screen.Subscriptions -> SubscriptionsScreen(app = app)
+
+                                Screen.Settings -> SettingsScreen(
+                                    app = app,
+                                    onOpenSection = { push(Screen.SettingsSectionScreen(it)) },
+                                )
+
+                                is Screen.SettingsSectionScreen -> SettingsSectionScreen(
+                                    app = app,
+                                    section = screen.section,
+                                    onBack = pop,
+                                )
                             }
-                        },
-                        label = "minis-screen",
-                    ) { screen ->
-                        when (screen) {
-                            Screen.Journal -> JournalScreen(
-                                app = app,
-                                state = journalState,
-                                listState = journalListState,
-                                onOpenArticle = { push(Screen.Reader(it)) },
-                                onOpenSubscriptions = { selectTab(MinisTab.SUBSCRIPTIONS) },
-                            )
-
-                            is Screen.Reader -> ReaderScreen(
-                                app = app,
-                                articleId = screen.articleId,
-                                onBack = pop,
-                                // Свайп «предыдущая / следующая статья» (6a): соседняя статья
-                                // заменяет текущую в стеке — «Назад» возвращает в журнал.
-                                onOpenArticle = { id -> stack = stack.dropLast(1) + Screen.Reader(id) },
-                            )
-
-                            Screen.Search -> SearchScreen(
-                                app = app,
-                                onOpenArticle = { push(Screen.Reader(it)) },
-                            )
-
-                            Screen.Subscriptions -> SubscriptionsScreen(app = app)
-
-                            Screen.Settings -> SettingsScreen(
-                                app = app,
-                                onOpenSection = { push(Screen.SettingsSectionScreen(it)) },
-                            )
-
-                            is Screen.SettingsSectionScreen -> SettingsSectionScreen(
-                                app = app,
-                                section = screen.section,
-                                onBack = pop,
-                            )
                         }
                     }
                 }

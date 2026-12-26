@@ -101,7 +101,6 @@ fun ArticleRow(
     onClick: () -> Unit,
     onToggleRead: () -> Unit,
     onToggleStar: () -> Unit,
-    showDay: Boolean = false,
     /** Показывать переведённый заголовок вместо оригинала (этап 4, 5.6). */
     showTranslated: Boolean = false,
     layout: String = ListLayouts.JOURNAL,

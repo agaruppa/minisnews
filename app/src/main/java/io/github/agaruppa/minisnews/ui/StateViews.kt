@@ -20,6 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
 
@@ -153,6 +156,7 @@ fun LoadingState(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
 }
@@ -179,12 +183,15 @@ fun RefreshStrip(
                 modifier = Modifier.fillMaxWidth().height(Dimensions.Hairline),
             )
         }
+        // Статус обновления — liveRegion: счётчик объявляется TalkBack по мере продвижения.
         Text(
             text = "Обновление: $done из $total" +
                 if (newArticles > 0) ", новых $newArticles" else "",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+            modifier = Modifier
+                .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf)
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
 }

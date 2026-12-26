@@ -24,12 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.MarkdownExport
 import io.github.agaruppa.minisnews.data.StorageFormat
 import io.github.agaruppa.minisnews.data.StorageStats
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -106,7 +106,7 @@ internal fun MaintenanceSection(
 
     OutlinedButton(
         onClick = { showCleanup = true },
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
     ) {
         Text("Удалить старые статьи сейчас…")
     }
@@ -114,17 +114,17 @@ internal fun MaintenanceSection(
     Text(
         text = "Размер хранилища",
         style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp),
+        modifier = Modifier.padding(start = Dimensions.Screen, top = Dimensions.CardPadding, bottom = Dimensions.GapHalf),
     )
     Text(
         text = StorageFormat.summary(stats),
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
+        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
     ) {
         OutlinedButton(onClick = {
             scope.launch {
@@ -146,17 +146,17 @@ internal fun MaintenanceSection(
     Text(
         text = "Экспорт в Markdown",
         style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp),
+        modifier = Modifier.padding(start = Dimensions.Screen, top = Dimensions.CardPadding, bottom = Dimensions.GapHalf),
     )
     Text(
         text = if (mdFolder.isBlank()) "Папка не выбрана"
         else "Папка: " + MarkdownExport.folderLabel(mdFolder),
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
+        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
     ) {
         OutlinedButton(onClick = { pickFolder.launch(null) }) { Text("Выбрать папку…") }
         if (mdFolder.isNotBlank()) {
@@ -187,7 +187,7 @@ internal fun MaintenanceSection(
                 }
             }
         },
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     ) {
         Text("Экспортировать звёздные статьи")
     }
@@ -200,8 +200,8 @@ internal fun MaintenanceSection(
                 Column {
                     Text("Удалить статьи старше, дней:")
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = Dimensions.Gap),
+                        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
                     ) {
                         for (d in listOf(7, 30, 90, 180)) {
                             FilterChip(
@@ -220,7 +220,7 @@ internal fun MaintenanceSection(
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = Dimensions.Gap),
                     )
                 }
             },

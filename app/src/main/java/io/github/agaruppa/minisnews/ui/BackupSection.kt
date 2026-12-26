@@ -19,17 +19,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.BackupCodec
 import io.github.agaruppa.minisnews.data.BackupResult
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 
 /**
  * Раздел «Бэкап» (5.8, этап 6b): экспорт настроек в JSON через SAF и импорт с
@@ -97,11 +97,11 @@ internal fun BackupSection(app: App, snackbar: SnackbarHostState, scope: Corouti
             "(тема лончера, счётчики перевода) не сохраняются и при импорте игнорируются.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
     )
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
+        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
     ) {
         OutlinedButton(onClick = {
             val at = OffsetDateTime.now().truncatedTo(ChronoUnit.MINUTES)

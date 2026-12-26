@@ -33,7 +33,7 @@ sh tools/test.sh                 # все тесты проекта, контр�
 - коды возврата: `0` — падений нет, `1` — есть падения, `2` — инфраструктурная ошибка,
   `3` — тестов нет;
 - последняя строка — сводка вида
-  `TESTS project=minisnews host=mac ok=279 fail=0 xfail=0 skip=0 total=279 rc=0 dur=…s version=0.1.0 apk=sha256:…`.
+  `TESTS project=minisnews host=mac ok=295 fail=0 xfail=0 skip=0 total=295 rc=0 dur=…s version=0.1.1 apk=sha256:…`.
 
 Контракт с системой тестирования: `tools/test.sh`, `build-kit.conf` (`name`, `host`, `workdir`,
 `compile_cmd`, `test_cmd`, `artifact`, `version_source`), `tools/known-failures.txt` (известные
@@ -46,13 +46,13 @@ sh tools/test.sh                 # все тесты проекта, контр�
 - OkHttp 5.5.0, jsoup 1.24.1, Coil 3.6.3, XmlPullParser из Android SDK (парсер лент без внешних зависимостей)
 - Тесты: JUnit 4, Robolectric 4.17
 - Один Gradle-модуль `:app`, ручной DI (`App` — composition root, без Koin/Hilt)
-- `compileSdk 37` / `targetSdk 36` / `minSdk 30`, `versionName 0.1.0`, `versionCode 1`,
+- `compileSdk 37` / `targetSdk 36` / `minSdk 30`, `versionName 0.1.1`, `versionCode 2`,
   `allowBackup="false"`, разрешения `INTERNET` и `ACCESS_NETWORK_STATE`
 
 ## Текущее состояние
 
-**Сделаны этапы 1–6c**, версия 0.1.0, **279 unit-тестов, 0 падений**, схема БД **версия 2**
-(`app/schemas/…/2.json`, миграция `MIGRATION_1_2`), debug-APK собирается.
+**Сделаны этапы 1–6c и редизайн интерфейса (3 шага)**, версия 0.1.1, **295 unit-тестов, 0 падений**,
+схема БД **версия 2** (`app/schemas/…/2.json`, миграция `MIGRATION_1_2`), debug-APK собирается.
 
 **На реальном устройстве приложение ещё не запускалось** — живой проверки на телефоне не было.
 
@@ -85,6 +85,33 @@ sh tools/test.sh                 # все тесты проекта, контр�
 - **Жесты читалки и списка** (реестр настроек жестов: `reader_swipe_up/down`, `list_swipe_start/end/bottom`,
   раздел «Жесты» в настройках).
 
+### Интерфейс и тема
+
+Оформление — Material 3 в собственной тональности; всё оформление живёт в `ui/theme/`
+(`Color.kt` — схема, `Type.kt` — шкала начертаний, `Shape.kt` — скругления, `Dimensions.kt` — размеры).
+
+- **Схема M3** (`MinisNewsTheme`): светлая, тёмная, системная и **«Обои» — Material You**: динамическая
+  палитра обоев Android 12+ (`dynamicLightColorScheme`/`dynamicDarkColorScheme`), на Android 11 и ниже —
+  своя палитра-фолбэк. Режим — настройка `theme_mode` (раздел «Оформление»); ещё есть режим
+  «Тема лончера Minis» (палитра из ContentProvider).
+- **Типографика** (`Type.kt`): `headlineMedium 28/36` — заголовок статьи, `titleLarge 22/28` — шапка,
+  `titleMedium 16/24` — карточка, `bodyLarge 16/24` — тело, `bodyMedium 14/20` — вторичное,
+  `labelMedium 12/16` — метаданные. Масштаб «Размер текста интерфейса» 85…130 % (`scaledTypography`).
+- **Навигация**: четыре равноправные вкладки — Журнал, Поиск, Подписки, Настройки; на телефоне нижняя
+  навигация, на ширине ≥ 600 dp — боковой рельс (`BottomBar.kt`). Шапки — `TopBars.kt`
+  (крупная сворачивающаяся у корня вкладки, обычная со стрелкой «Назад» у вложенных экранов).
+- **Карточки**: статьи (`ArticleCard.kt`) и каналы (`SubscriptionsScreen.kt`) — карточки
+  `shapes.medium`, непрочитанное на `surfaceContainerHigh`, прочитанное на `surfaceContainerLow`,
+  зазор 8 dp, без разделителей-линий.
+- **Размеры — только из `Dimensions`**: в `ui/` нет литералов `.dp` (кроме конвертации настроек
+  в `GestureModifiers.kt`); поля экрана, зазоры, зоны касания ≥ 48 dp и превью берутся оттуда.
+- **Один `SnackbarHost` на приложение** (`AppNav.kt` + `LocalSnackbar.kt`): экраны берут состояние
+  через `LocalSnackbarHostState`, поэтому позиция и отступы сообщений одинаковые на всех вкладках.
+  Ошибки обновления показываются снекбаром с кнопкой «Повторить».
+- **Доступность**: `contentDescription` у всех иконочных кнопок, зоны касания ≥ 48 dp,
+  семантика заголовка (`heading()`) у заголовка статьи, `liveRegion` у статусов обновления,
+  перевода, загрузки полного текста и поиска.
+
 ### Структура кода
 
 ```
@@ -106,7 +133,9 @@ app/src/main/java/io/github/agaruppa/minisnews/
   ui/                    MainActivity, AppNav, JournalScreen/State, ReaderScreen/State,
                          SearchScreen, SubscriptionsScreen/State, SettingsScreen,
                          SettingsSections, AiSettingsSection, BackupSection,
-                         MaintenanceSection, AboutSection, Gestures, GestureModifiers, Common
+                         MaintenanceSection, AboutSection, Gestures, GestureModifiers, Common,
+                         TopBars, BottomBar, ArticleCard, StateViews, LocalSnackbar
+  ui/theme/              MinisNewsTheme, Color (+ ReaderPalette), Type, Shape, Dimensions
 app/src/test/java/io/github/agaruppa/minisnews/
   ai/ data/ net/ parse/ refresh/ theme/ ui/ arch/   JVM/Robolectric тесты
                          (образцы реальных лент — в app/src/test/resources/feeds)
@@ -155,3 +184,6 @@ Room и т.д.). Новая зависимость между пакетами �
 | 6a | Жесты читалки и списка, переход к соседней статье | 2026-12-25 |
 | 6b | Бэкап настроек (JSON), «Обслуживание», «О приложении» (`1d44d50`) | 2026-12-25 |
 | 6c | Фильтры поиска, сохранённые поиски, миграция 1→2, экспорт в Markdown (`f2b36ce`) | 2026-12-25 |
+| Редизайн UI, этап 1/3 | Полная схема M3, типографика, нижняя навигация и боковой рельс (`2909da1`) | 2026-12-25 |
+| Редизайн UI, этап 2/3 | Карточки статей, общие состояния экранов, отступы из `Dimensions` (`4b51a5d`) | 2026-12-25 |
+| Редизайн UI, этап 3/3 | Каналы карточками, один `SnackbarHost`, доступность, версия 0.1.1 | 2026-12-25 |

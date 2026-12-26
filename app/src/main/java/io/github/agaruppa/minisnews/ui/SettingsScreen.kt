@@ -39,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -226,7 +225,8 @@ private fun sectionSubtitle(section: SettingSection): String? = when (section) {
 @Composable
 fun SettingsSectionScreen(app: App, section: SettingSection, onBack: () -> Unit) {
     var settings by remember { mutableStateOf(AppSettings()) }
-    val snackbar = remember { SnackbarHostState() }
+    // Снэкбар один на приложение — состояние из AppNav (этап 3).
+    val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -235,7 +235,6 @@ fun SettingsSectionScreen(app: App, section: SettingSection, onBack: () -> Unit)
 
     Scaffold(
         topBar = { MinisTopAppBar(title = section.title, onBack = onBack) },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
             modifier = Modifier

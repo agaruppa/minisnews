@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.ai.AiProviders
 import io.github.agaruppa.minisnews.ai.AiResult
@@ -41,10 +40,11 @@ import io.github.agaruppa.minisnews.ai.TranslateScopeKind
 import io.github.agaruppa.minisnews.ai.TranslateWhen
 import io.github.agaruppa.minisnews.ai.TranslationQuota
 import io.github.agaruppa.minisnews.ai.TranslationSettings
-import io.github.agaruppa.minisnews.data.toTranslationSettings
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.TranslationUsage
+import io.github.agaruppa.minisnews.data.toTranslationSettings
+import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -94,7 +94,7 @@ fun AiSettingsSection(
         text = "Провайдер и ключ. Ключ хранится только на устройстве, в бэкап не попадает и в логи не пишется.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
 
     ValueRow("Провайдер", preset.title) { providerDialog = true }
@@ -103,8 +103,8 @@ fun AiSettingsSection(
     ValueRow("Ключ", maskKey(settings.aiApiKey)) { keyDialog = true }
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
     ) {
         OutlinedButton(
             enabled = !checking,
@@ -121,18 +121,18 @@ fun AiSettingsSection(
                 }
             },
         ) { Text(if (checking) "Проверяю…" else "Проверить подключение") }
-        if (checking) CircularProgressIndicator(modifier = Modifier.height(20.dp))
+        if (checking) CircularProgressIndicator(modifier = Modifier.height(Dimensions.IconSmall))
     }
     checkResult?.let { text ->
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
         )
     }
 
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Dimensions.Gap))
     AiSectionTitle("Перевод")
     ValueRow("Язык перевода", langLabel(settings.translateLang)) { langDialog = true }
     ValueRow(
@@ -148,17 +148,17 @@ fun AiSettingsSection(
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
 
     Text(
         text = "Когда переводить",
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+        modifier = Modifier.padding(start = Dimensions.Screen, top = Dimensions.Gap),
     )
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen),
+        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
     ) {
         for (mode in TranslateWhen.entries) {
             FilterChip(
@@ -172,11 +172,11 @@ fun AiSettingsSection(
     Text(
         text = "Какие статьи",
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+        modifier = Modifier.padding(start = Dimensions.Screen, top = Dimensions.Gap),
     )
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen),
+        horizontalArrangement = Arrangement.spacedBy(Dimensions.Gap),
     ) {
         for (kind in TranslateScopeKind.entries) {
             FilterChip(
@@ -188,7 +188,7 @@ fun AiSettingsSection(
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Переведённые заголовки в списке", modifier = Modifier.weight(1f))
@@ -198,10 +198,10 @@ fun AiSettingsSection(
         )
     }
 
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Dimensions.Gap))
     AiSectionTitle("Очистка статей")
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Очищать статьи", modifier = Modifier.weight(1f))
@@ -214,15 +214,15 @@ fun AiSettingsSection(
         text = "Реклама, промо, навигация и «читайте также» убираются ИИ-проходом вместе с переводом.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
 
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Dimensions.Gap))
     AiSectionTitle("Кэш переводов")
     Text(
         text = "В кэше: ${cache.first} статей · ${cache.second} знаков",
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen),
     )
     OutlinedButton(
         onClick = {
@@ -232,14 +232,14 @@ fun AiSettingsSection(
                 snackbar.showSnackbar("Кэш переводов очищен: $cleared статей")
             }
         },
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
     ) { Text("Очистить кэш переводов") }
 
     Text(
         text = report?.let { "Последний проход: $it" } ?: "Проходов перевода ещё не было",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
     )
 
     if (providerDialog) {
@@ -277,7 +277,7 @@ fun AiSettingsSection(
             text = {
                 Column {
                     Text("Ключ хранится на устройстве и не попадает в бэкап.")
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Dimensions.Gap))
                     OutlinedTextField(
                         value = text,
                         onValueChange = { text = it },
@@ -331,11 +331,11 @@ fun AiSettingsSection(
                                         langDialog = false
                                     },
                                 )
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = Dimensions.GapHalf),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = settings.translateLang == code, onClick = null)
-                            Text(label, modifier = Modifier.padding(start = 12.dp))
+                            Text(label, modifier = Modifier.padding(start = Dimensions.CardPadding))
                         }
                     }
                 }
@@ -363,14 +363,14 @@ fun AiSettingsSection(
                                         limitDialog = false
                                     },
                                 )
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = Dimensions.GapHalf),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = settings.translateLimitChars == value, onClick = null)
-                            Text(label, modifier = Modifier.padding(start = 12.dp))
+                            Text(label, modifier = Modifier.padding(start = Dimensions.CardPadding))
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Dimensions.Gap))
                     OutlinedTextField(
                         value = custom,
                         onValueChange = { custom = it.filter { c -> c.isDigit() } },
@@ -398,7 +398,7 @@ private fun ValueRow(label: String, value: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -437,14 +437,14 @@ private fun ProviderDialog(
                                     model = p.defaultModel
                                 },
                             )
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = Dimensions.GapHalf),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = provider == p.id, onClick = null)
-                        Text(p.title, modifier = Modifier.padding(start = 12.dp))
+                        Text(p.title, modifier = Modifier.padding(start = Dimensions.CardPadding))
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Dimensions.Gap))
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
@@ -452,7 +452,7 @@ private fun ProviderDialog(
                     label = { Text("Адрес API") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Dimensions.Gap))
                 OutlinedTextField(
                     value = model,
                     onValueChange = { model = it },
@@ -496,7 +496,7 @@ private fun ModelsDialog(
             Column {
                 if (loading) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.height(16.dp))
+                        CircularProgressIndicator(modifier = Modifier.height(Dimensions.Screen))
                         Text("  Загружаю список моделей…", style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -512,14 +512,14 @@ private fun ModelsDialog(
                                 role = Role.RadioButton,
                                 onClick = { onPick(m) },
                             )
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = Dimensions.GapHalf),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = false, onClick = null)
-                        Text(m, modifier = Modifier.padding(start = 12.dp))
+                        Text(m, modifier = Modifier.padding(start = Dimensions.CardPadding))
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Dimensions.Gap))
                 OutlinedTextField(
                     value = custom,
                     onValueChange = { custom = it },
@@ -549,6 +549,6 @@ private fun AiSectionTitle(text: String) {
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = Dimensions.Screen, top = Dimensions.CardPadding, bottom = Dimensions.GapHalf),
     )
 }
