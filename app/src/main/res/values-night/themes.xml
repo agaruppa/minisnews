@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Тёмный фон окна: до первой отрисовки Compose не должно быть белой вспышки. -->
+    <color name="window_background">#FF101210</color>
+</resources>

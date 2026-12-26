@@ -9,16 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,7 +33,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -75,6 +74,10 @@ private sealed interface JournalRow {
 /**
  * Лента-журнал (3.1): группировка по дням, карточки статей, фильтр «Все / Непрочитанные /
  * Звёзды», выбор папки/канала, LIMIT + подгрузка старых при прокрутке, полоса обновления.
+ *
+ * Корень вкладки «Журнал»: крупная шапка с «Прочитать всё» и «Обновить», поиск и подписки
+ * ушли в нижнюю навигацию ([MinisTab]). [listState] поднят в [AppNav] — позиция списка
+ * переживает переходы на другие вкладки и в статью.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,9 +85,7 @@ fun JournalScreen(
     app: App,
     state: JournalState,
     onOpenArticle: (Long) -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenSubscriptions: () -> Unit,
-    onOpenSettings: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val articles by state.articles.collectAsStateWithLifecycle()
     val query by state.query.collectAsStateWithLifecycle()
@@ -185,7 +186,6 @@ fun JournalScreen(
         out
     }
 
-    val listState = rememberLazyListState()
     // Догрузка старых только когда список реально длиннее экрана и прокручен к концу:
     // короткий список (всё влезло на экран) limit не растит.
     val nearEnd by remember {
@@ -202,15 +202,15 @@ fun JournalScreen(
         if (nearEnd && rows.isNotEmpty() && articles.size >= query.limit) state.loadMore()
     }
 
+    val scrollBehavior = rememberMinisTopBarScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (ui.unreadBadgePanel && unreadTotal > 0) "Лента · $unreadTotal" else "Лента",
-                        fontWeight = FontWeight.Medium,
-                    )
-                },
+            MinisMediumTopAppBar(
+                title = "Лента",
+                badgeCount = if (ui.unreadBadgePanel) unreadTotal else 0,
+                scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(onClick = { state.markAllRead() }) {
                         Icon(Icons.Default.Done, contentDescription = "Прочитать всё")
@@ -251,15 +251,6 @@ fun JournalScreen(
                                 )
                             }
                         }
-                    }
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(Icons.Default.Search, contentDescription = "Поиск")
-                    }
-                    IconButton(onClick = onOpenSubscriptions) {
-                        Icon(Icons.Default.Menu, contentDescription = "Подписки")
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Настройки")
                     }
                 },
             )

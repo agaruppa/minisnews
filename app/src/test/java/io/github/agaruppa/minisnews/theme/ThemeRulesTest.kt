@@ -40,6 +40,28 @@ class ThemeRulesTest {
     }
 
     @Test
+    fun dynamicModeFollowsSystemPolarity() {
+        // «Обои» (Material You): полярность — по системе, даже если лончер отдал свою палитру.
+        assertFalse(ThemeRules.effectiveDark(ThemeRules.MODE_DYNAMIC, launcher(true), systemDark = false))
+        assertTrue(ThemeRules.effectiveDark(ThemeRules.MODE_DYNAMIC, launcher(false), systemDark = true))
+        // Фолбэк для Android 11 и ниже — своя палитра, а не лончера.
+        val dark = ThemeRules.resolve(ThemeRules.MODE_DYNAMIC, launcher(false), systemDark = true)
+        assertTrue(dark.dark)
+        assertEquals("minis", dark.preset)
+        assertFalse(dark.fromLauncher)
+    }
+
+    @Test
+    fun dynamicModeIsRecognised() {
+        assertTrue(ThemeRules.usesDynamicColors(ThemeRules.MODE_DYNAMIC))
+        assertFalse(ThemeRules.usesDynamicColors(ThemeRules.MODE_LAUNCHER))
+        assertFalse(ThemeRules.usesDynamicColors(ThemeRules.MODE_SYSTEM))
+        assertTrue(ThemeRules.MODE_DYNAMIC in ThemeRules.MODES)
+        assertEquals(5, ThemeRules.MODES.size)
+        assertFalse(ThemeRules.resolve(ThemeRules.MODE_DYNAMIC, null, systemDark = false).dark)
+    }
+
+    @Test
     fun withoutLauncherFallsBackToSystem() {
         assertTrue(ThemeRules.effectiveDark(ThemeRules.MODE_LAUNCHER, null, systemDark = true))
         assertFalse(ThemeRules.effectiveDark(ThemeRules.MODE_LAUNCHER, null, systemDark = false))

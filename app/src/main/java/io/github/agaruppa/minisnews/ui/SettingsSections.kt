@@ -307,6 +307,7 @@ internal fun ReaderSettingsSection(
 private val THEME_MODES = listOf(
     "launcher" to "Как в лончере",
     "system" to "По системе",
+    "dynamic" to "Обои",
     "light" to "Светлая",
     "dark" to "Тёмная",
 )
@@ -327,6 +328,7 @@ internal fun DisplaySettingsSection(
 ) {
     ChoiceRow(
         title = "Тема",
+        subtitle = "«Обои» — цвета Material You на Android 12+, на Android 11 и ниже — своя палитра",
         options = THEME_MODES,
         selected = settings.themeMode,
         onSelect = { v -> scope.launch { app.settings.setThemeMode(v) } },

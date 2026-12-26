@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -32,7 +32,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,13 +56,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Поиск по заголовкам и тексту статей (3.3) с фильтрами и сохранёнными поисками
- * (3.1, этап 6c): FTS4 `unicode61` + канал / папка / звёзды / период.
+ * Поиск по заголовкам и тексту статей (3.3), корень вкладки «Поиск», с фильтрами и
+ * сохранёнными поисками (3.1, этап 6c): FTS4 `unicode61` + канал / папка / звёзды / период.
  * Запрос уходит с задержкой 250 мс после последнего изменения запроса или фильтров.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
+fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit) {
     var text by remember { mutableStateOf("") }
     // Фильтры без текста: текст живёт в поле ввода и подмешивается в active.
     var filters by remember { mutableStateOf(SearchQuery()) }
@@ -115,8 +114,10 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
     }
 
     Scaffold(
+        // Корень вкладки «Поиск»: стрелки «Назад» нет, поле ввода — заголовок шапки.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            MinisTopAppBar(
                 title = {
                     OutlinedTextField(
                         value = text,
@@ -132,11 +133,6 @@ fun SearchScreen(app: App, onOpenArticle: (Long) -> Unit, onBack: () -> Unit) {
                             }
                         },
                     )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
-                    }
                 },
             )
         },
