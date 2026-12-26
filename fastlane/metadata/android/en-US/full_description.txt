@@ -1,0 +1,8 @@
+Minis News is a clean, Flipboard-inspired RSS and Atom reader for Android.
+
+Features:
+- Magazine, card, and compact feed layouts with customizable card corner radius
+- True fullscreen reading mode with collapsible edge pill and gesture controls
+- OPML import and export, category management, and swipe gestures
+- Built-in parallel translation for headlines and full articles
+- Mark-as-read on scroll, starred articles, and unified Minis App Suite styling
