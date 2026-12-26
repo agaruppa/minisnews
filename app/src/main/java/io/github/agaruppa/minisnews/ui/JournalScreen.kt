@@ -456,8 +456,6 @@ private fun JournalEmptyState(
             text = "Добавьте канал в «Подписках» — лента наполнится статьями.",
             actionLabel = "Добавить канал",
             onAction = onAddFeed,
-            secondaryLabel = "Обновить",
-            onSecondary = onRefresh,
             modifier = modifier,
         )
 

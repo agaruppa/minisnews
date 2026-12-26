@@ -99,6 +99,7 @@ private fun MinisTopBar(
             title = title,
             navigationIcon = navigationIcon,
             actions = actions,
+            expandedHeight = Dimensions.TopBarHeight,
             windowInsets = WindowInsets(0, 0, 0, 0),
             modifier = Modifier.fillMaxWidth(),
             colors = TopAppBarDefaults.topAppBarColors(

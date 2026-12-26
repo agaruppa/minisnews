@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Compose рисует свои шапки (MinisRootTopAppBar / MinisTopAppBar): системный
+         ActionBar обязательно выключаем, иначе он перекрывает шапку и чипы фильтров. -->
     <style name="Theme.MinisNews" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/window_background</item>
     </style>
 

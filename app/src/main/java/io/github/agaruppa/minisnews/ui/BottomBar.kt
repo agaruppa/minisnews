@@ -2,6 +2,7 @@ package io.github.agaruppa.minisnews.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -104,38 +106,40 @@ private fun BarTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val labelColor = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier = modifier
             .fillMaxHeight()
             .heightIn(min = Dimensions.Touch)
+            .padding(vertical = Dimensions.GapHalf)
             .selectable(selected = selected, onClick = onClick, role = Role.Tab),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = tab.icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(Dimensions.BottomBarIcon),
-        )
+        Box(
+            modifier = Modifier
+                .background(
+                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    shape = CircleShape,
+                )
+                .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = tab.icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(Dimensions.BottomBarIcon),
+            )
+        }
         Spacer(Modifier.height(Dimensions.GapTiny))
         Text(
             text = tab.label,
             style = MaterialTheme.typography.labelSmall,
-            color = tint,
+            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-        // Место под индикатор зарезервировано всегда — подпись не «прыгает» при выборе.
-        Spacer(Modifier.height(Dimensions.GapTiny))
-        Spacer(
-            modifier = Modifier
-                .size(width = Dimensions.BottomBarIndicator, height = Dimensions.Stroke)
-                .background(
-                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shape = CircleShape,
-                ),
         )
     }
 }

@@ -32,8 +32,8 @@ object Dimensions {
      */
     val TopBarHeight = 60.dp
 
-    /** Высота нижней полосы вкладок (56, без системного инсета снизу). */
-    val BottomBarHeight = 56.dp
+    /** Высота нижней полосы вкладок (64, без системного инсета снизу). */
+    val BottomBarHeight = 64.dp
 
     /** Иконка пункта нижней полосы (24). */
     val BottomBarIcon = 24.dp

@@ -106,4 +106,14 @@ class AuditFixesTest {
             text.contains("android:mimeType=\"*/*\""),
         )
     }
+
+    @Test
+    fun themeDisablesNativeSystemActionBar() {
+        val themes = listOf(File("src/main/res/values/themes.xml"), File("app/src/main/res/values/themes.xml"))
+            .firstOrNull { it.isFile }
+            ?: error("не найден themes.xml")
+        val text = themes.readText()
+        assertTrue("должен быть выключен windowActionBar", text.contains("android:windowActionBar\">false<"))
+        assertTrue("должен быть включён windowNoTitle", text.contains("android:windowNoTitle\">true<"))
+    }
 }
