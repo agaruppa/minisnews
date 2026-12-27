@@ -138,6 +138,9 @@ class ReaderState(
                 ArticleBlocks.fromHtml(source, article.url)
             }
             val prefs = settings.current()
+            val bodyTextLen = body?.contentText?.length ?: 0
+            val effectivelyLoaded = article.contentLoaded &&
+                (article.cleanedAt != null || bodyTextLen >= FeedRepository.MIN_FULL_CONTENT_CHARS)
             _ui.value = ReaderUi(
                 loading = false,
                 found = true,
@@ -150,8 +153,8 @@ class ReaderState(
                 isRead = article.isRead,
                 blocks = blocks,
                 plainFallback = body?.contentText?.takeIf { blocks.isEmpty() && it.isNotBlank() },
-                contentLoaded = article.contentLoaded,
-                canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
+                contentLoaded = effectivelyLoaded,
+                canLoadFullText = !effectivelyLoaded && !article.url.isNullOrBlank(),
                 fontMode = prefs.readerFont,
                 fontSizePercent = prefs.readerFontSize,
                 lineHeightPercent = prefs.readerLineHeight,
@@ -193,7 +196,7 @@ class ReaderState(
             }
             // Автозагрузка полного текста идёт ДО автоперевода «при открытии»:
             // иначе ИИ переведёт короткий сниппет из ленты, пока грузится полная статья.
-            val needFullText = !article.contentLoaded && !article.url.isNullOrBlank() && prefs.autoloadFullText
+            val needFullText = !effectivelyLoaded && !article.url.isNullOrBlank() && prefs.autoloadFullText
             if (needFullText) {
                 loadFullTextSync()
             }
@@ -227,13 +230,13 @@ class ReaderState(
      * после чего читалка перечитывает тело из БД. Повторное открытие статьи берёт готовый
      * текст из `article_bodies` и в сеть не идёт.
      */
-    fun loadFullText() {
+    fun loadFullText(force: Boolean = false) {
         if (_ui.value.loadingFullText) return
         _ui.update { it.copy(loadingFullText = true, fullTextError = null) }
         scope.launch {
-            when (val outcome = fullTextService.load(articleId)) {
+            when (val outcome = fullTextService.load(articleId, force = force)) {
                 is FullTextService.Outcome.Ok -> {
-                    reloadBody()
+                    reloadBody(switchToOriginal = true)
                     _ui.update { it.copy(loadingFullText = false, fullTextError = null) }
                 }
 
@@ -247,7 +250,7 @@ class ReaderState(
     }
 
     /** Перечитывает тело статьи из БД (после загрузки полного текста). */
-    private suspend fun reloadBody() {
+    private suspend fun reloadBody(switchToOriginal: Boolean = false) {
         val article = repo.article(articleId) ?: return
         val body = repo.body(articleId)
         val html = body?.contentHtml?.takeIf { it.isNotBlank() }
@@ -260,6 +263,7 @@ class ReaderState(
                 canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
                 blocks = blocks,
                 plainFallback = body?.contentText?.takeIf { blocks.isEmpty() && it.isNotBlank() },
+                showTranslation = if (switchToOriginal) false else it.showTranslation,
             )
         }
     }

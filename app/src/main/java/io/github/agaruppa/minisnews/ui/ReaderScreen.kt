@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -292,6 +293,13 @@ fun ReaderScreen(
                 subtitle = ui.feedTitle?.takeIf { it.isNotBlank() },
                 onDismiss = { menu = false },
                 actions = listOf(
+                    SheetAction(
+                        title = if (ui.contentLoaded) "Перезагрузить полный текст" else "Загрузить полный текст",
+                        subtitle = "Скачать статью с сайта заново",
+                        icon = Icons.Default.Refresh,
+                        enabled = !ui.url.isNullOrBlank() && !ui.loadingFullText,
+                        onClick = { state.loadFullText(force = true) },
+                    ),
                     SheetAction(
                         title = "Открыть в браузере",
                         icon = Icons.AutoMirrored.Filled.ArrowForward,

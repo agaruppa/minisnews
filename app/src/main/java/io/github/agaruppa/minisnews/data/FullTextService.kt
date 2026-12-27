@@ -41,8 +41,11 @@ class FullTextService(
         withContext(Dispatchers.IO) {
             val article = repository.article(articleId) ?: return@withContext Outcome.Failure("Статья не найдена")
             if (!force && article.contentLoaded) {
-                repository.body(articleId)?.contentText?.takeIf { it.isNotBlank() }?.let { text ->
-                    return@withContext Outcome.Ok(text.length, 0)
+                val cachedText = repository.body(articleId)?.contentText?.takeIf { it.isNotBlank() }
+                val fromSiteOrFull = article.cleanedAt != null ||
+                    (cachedText != null && cachedText.length >= FeedRepository.MIN_FULL_CONTENT_CHARS)
+                if (fromSiteOrFull && cachedText != null) {
+                    return@withContext Outcome.Ok(cachedText.length, 0)
                 }
             }
             val url = article.url?.takeIf { it.isNotBlank() } ?: return@withContext Outcome.NoUrl

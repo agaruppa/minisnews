@@ -506,11 +506,25 @@ class FeedRepository(private val db: AppDatabase) {
             fetchedAt = now,
             summary = item.summary,
             imageUrl = item.imageUrl,
-            contentLoaded = !item.contentHtml.isNullOrBlank(),
+            contentLoaded = isLikelyFullContent(item.contentHtml),
         )
     }
 
     companion object {
+        /**
+         * Минимальная длина плоского текста в `<content:encoded>` / `<content>`,
+         * чтобы считать его полной статьёй из RSS, а не одноабзацным тизером
+         * (как у Android Police, XDA и многих WordPress-лент).
+         */
+        const val MIN_FULL_CONTENT_CHARS = 600
+
+        /** Считается ли HTML из RSS-ленты полным текстом статьи (а не тизером). */
+        fun isLikelyFullContent(html: String?): Boolean {
+            if (html.isNullOrBlank()) return false
+            val plain = ArticleBlocks.plainTextFromHtml(html, null).trim()
+            return plain.length >= MIN_FULL_CONTENT_CHARS
+        }
+
         /** Сортировки журнала (5.2). */
         const val SORT_NEWEST = "newest"
         const val SORT_OLDEST = "oldest"

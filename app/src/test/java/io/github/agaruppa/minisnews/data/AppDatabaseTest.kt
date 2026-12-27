@@ -14,6 +14,7 @@ import io.github.agaruppa.minisnews.parse.ParsedItem
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -58,18 +59,20 @@ class AppDatabaseTest {
     @Test
     fun saveParsedFeedWritesArticlesAndBodyInOneGo() = runBlocking {
         val feedId = repo.addFeed("https://example.org/rss")
+        val fullHtml = "<p>" + "Подробный текст статьи из полной RSS-ленты. ".repeat(16) + "</p>"
         val parsed = ParsedFeed(
             format = FeedFormat.RSS2,
             title = "Example",
             siteUrl = "https://example.org",
             items = listOf(
-                item("guid-1", "https://example.org/1", "Первая", 1_700_000_000_000L, "<p>тело 1</p>"),
-                item("guid-2", "https://example.org/2", "Вторая", 1_700_000_100_000L, null),
+                item("guid-1", "https://example.org/1", "Первая", 1_700_000_000_000L, fullHtml),
+                item("guid-2", "https://example.org/2", "Вторая", 1_700_000_100_000L, "<p>Короткий тизер из одного абзаца.</p>"),
+                item("guid-3", "https://example.org/3", "Третья", 1_700_000_150_000L, null),
             ),
         )
         val added = repo.saveParsedFeed(feedId, parsed, etag = "\"abc\"", lastModified = "Wed, 01 Jan 2025 00:00:00 GMT", now = 1_700_000_200_000L)
-        assertEquals(2, added)
-        assertEquals(2, db.articleDao().countForFeed(feedId))
+        assertEquals(3, added)
+        assertEquals(3, db.articleDao().countForFeed(feedId))
 
         val feed = repo.feed(feedId)
         assertNotNull(feed)
@@ -81,14 +84,16 @@ class AppDatabaseTest {
         assertNull(feed.error)
 
         val articles = db.articleDao().allForFeed(feedId)
-        assertEquals(listOf("guid-2", "guid-1"), articles.map { it.guid }) // свежие первыми
+        assertEquals(listOf("guid-3", "guid-2", "guid-1"), articles.map { it.guid }) // свежие первыми
         assertEquals("Первая", articles.last().title)
         assertEquals("Автор", articles.last().author)
-        assertTrue(articles.last().contentLoaded)
+        assertTrue("полный текст из RSS помечен загруженным", articles.last().contentLoaded)
+        assertFalse("короткий тизер в content:encoded не считается полным текстом", articles[1].contentLoaded)
+        assertFalse("статья без contentHtml не помечена загруженной", articles.first().contentLoaded)
 
         val body = db.articleDao().body(articles.last().id)
         assertNotNull(body)
-        assertEquals("<p>тело 1</p>", body!!.contentHtml)
+        assertEquals(fullHtml, body!!.contentHtml)
         assertNull(db.articleDao().body(articles.first().id))
     }
 
