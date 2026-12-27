@@ -386,6 +386,17 @@ interface ArticleDao {
 
     @Query("UPDATE articles SET translated_title = NULL, translated_lang = NULL")
     suspend fun clearTranslatedTitles()
+
+    /** Дозаполнить обложку статьи, если при разборе ленты она была пустой. */
+    @Query("UPDATE articles SET image_url = :imageUrl WHERE id = :id AND (image_url IS NULL OR image_url = '')")
+    suspend fun setImageIfMissing(id: Long, imageUrl: String)
+
+    /** Дозаполнить обложку существующей статьи при повторном обновлении ленты. */
+    @Query(
+        "UPDATE articles SET image_url = :imageUrl " +
+            "WHERE feed_id = :feedId AND guid = :guid AND (image_url IS NULL OR image_url = '')"
+    )
+    suspend fun fillImageIfMissing(feedId: Long, guid: String, imageUrl: String)
 }
 
 /** Сохранённые поиски (3.1, этап 6c; таблица версии 2). */

@@ -16,6 +16,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -182,5 +183,72 @@ class FullTextServiceTest {
         val again = service.load(articleId)
         assertTrue(again is FullTextService.Outcome.Ok)
         assertEquals("повторное открытие берёт из БД, в сеть не ходит", 1, articleRequests)
+    }
+
+    @Test
+    fun saveFullTextAndRefetchBackfillMissingImageUrl() = runBlocking {
+        val feedId = repo.addFeed("${base()}/feed2.xml", "Канал 2")
+        // 1. Первичная загрузка без обложки
+        repo.saveParsedFeed(
+            feedId,
+            ParsedFeed(
+                format = FeedFormat.RSS2,
+                title = "Канал 2",
+                siteUrl = null,
+                items = listOf(
+                    ParsedItem(
+                        guid = "g-img-1",
+                        title = "Статья без обложки",
+                        url = "${base()}/article.html",
+                        author = null,
+                        publishedAt = 1_700_000_000_000L,
+                        summary = "Текст",
+                        contentHtml = null,
+                        imageUrl = null,
+                    )
+                ),
+            ),
+            etag = null, lastModified = null, now = 1_700_000_000_000L,
+        )
+        val id1 = repo.journal(false, false, feedId, null, 10).first().first().id
+        assertNull(repo.article(id1)!!.imageUrl)
+
+        // 2. Повторное обновление ленты с появившейся обложкой дозаполняет image_url
+        val added = repo.saveParsedFeed(
+            feedId,
+            ParsedFeed(
+                format = FeedFormat.RSS2,
+                title = "Канал 2",
+                siteUrl = null,
+                items = listOf(
+                    ParsedItem(
+                        guid = "g-img-1",
+                        title = "Статья без обложки",
+                        url = "${base()}/article.html",
+                        author = null,
+                        publishedAt = 1_700_000_000_000L,
+                        summary = "Текст",
+                        contentHtml = null,
+                        imageUrl = "https://cdn.example.com/backfilled.jpg",
+                    )
+                ),
+            ),
+            etag = null, lastModified = null, now = 1_700_000_001_000L,
+        )
+        assertEquals(0, added)
+        assertEquals("https://cdn.example.com/backfilled.jpg", repo.article(id1)!!.imageUrl)
+
+        // 3. saveFullText дозаполняет image_url для статьи, у которой его не было
+        val id2 = seedFeed("${base()}/article.html")
+        assertNull(repo.article(id2)!!.imageUrl)
+        val extracted = io.github.agaruppa.minisnews.parse.ExtractedArticle(
+            title = "Заголовок",
+            contentHtml = "<p>Текст статьи</p><img src=\"https://cdn.example.com/from-fulltext.jpg\">",
+            contentText = "Текст статьи".repeat(30),
+            blocks = emptyList(),
+            images = listOf("https://cdn.example.com/from-fulltext.jpg"),
+        )
+        assertTrue(repo.saveFullText(id2, extracted))
+        assertEquals("https://cdn.example.com/from-fulltext.jpg", repo.article(id2)!!.imageUrl)
     }
 }

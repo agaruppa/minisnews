@@ -53,6 +53,11 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
     /** Разбор уже очищенного текста. */
     internal fun parseText(xml: String, baseUrl: String?): ParsedFeed {
         val parser = newParser()
+        // На Android Xml.newPullParser() по умолчанию включает PROCESS_NAMESPACES = true,
+        // из-за чего parser.name отрезает префиксы ("content:encoded" -> "encoded",
+        // "media:content" -> "content", "media:group" -> "group"). Отключаем namespaces
+        // явно, а ниже в readItemField дополнительно поддерживаем локальные имена.
+        runCatching { parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false) }
         parser.setInput(StringReader(xml))
         var format = FeedFormat.UNKNOWN
         var feedTitle: String? = null
@@ -78,17 +83,12 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                 } else if (item != null) {
                     readItemField(parser, raw, local, item)
                 } else {
-                    when (raw) {
-                        // контейнеры: внутрь них надо зайти, а не пропускать целиком
-                        "channel", "feed", "rss", "rdf" -> {}
-                        "title" -> if (feedTitle == null) feedTitle = Text.clean(readText(parser))
-                        "link" -> feedSiteUrl = feedSiteUrl ?: readLink(parser, baseUrl, null)
-                        "link:atom" -> readLink(parser, baseUrl, null)
-                        "image", "logo", "icon", "textinput", "cloud", "skipdays", "skiphours",
-                        "generator", "managingeditor", "webmaster", "language", "copyright",
-                        "docs", "ttl", "description", "subtitle", "rights", "id", "updated",
-                        "lastbuilddate", "pubdate", "date", "author", "name", "uri", "email" ->
-                            skip(parser)
+                    when {
+                        // контейнеры: внутрь них надо зайти, а не пропускать целиком (в т.ч. <rdf:RDF>)
+                        local == "channel" || local == "feed" || local == "rss" || local == "rdf" -> {}
+                        raw == "title" -> if (feedTitle == null) feedTitle = Text.clean(readText(parser)) else skip(parser)
+                        raw == "link" -> feedSiteUrl = feedSiteUrl ?: readLink(parser, baseUrl, null)
+                        raw == "link:atom" || raw == "atom:link" -> readLink(parser, baseUrl, null)
                         else -> skip(parser)
                     }
                 }
@@ -129,14 +129,23 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                 val v = readText(parser).trim()
                 if (v.isNotEmpty() && item.summary == null) item.summary = v
             }
-            "content:encoded" -> {
+            "content:encoded", "encoded" -> {
                 val v = readText(parser).trim()
                 if (v.isNotEmpty()) item.content = v
             }
             "content" -> {
-                // Atom <content src=...> или вложенный XHTML
+                // Может быть как Atom <content src=...>, так и <media:content url=...>
+                // (если внешний парсер всё равно работает с PROCESS_NAMESPACES = true).
+                val mediaUrl = parser.getAttributeValue(null, "url")
                 val src = parser.getAttributeValue(null, "src")
-                if (!src.isNullOrBlank()) {
+                if (!mediaUrl.isNullOrBlank()) {
+                    val type = parser.getAttributeValue(null, "type")
+                    val medium = parser.getAttributeValue(null, "medium")
+                    if (medium == "image" || type == null || type.startsWith("image")) {
+                        item.imageUrl = item.imageUrl ?: item.resolve(mediaUrl)
+                    }
+                    skip(parser)
+                } else if (!src.isNullOrBlank()) {
                     item.imageUrl = item.imageUrl ?: item.resolve(src)
                     skip(parser)
                 } else {
@@ -154,7 +163,7 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                 skip(parser)
             }
             // media:group — контейнер: картинка лежит во вложенных media:content/media:thumbnail
-            "media:group" -> readMediaGroup(parser, item)
+            "media:group", "group" -> readMediaGroup(parser, item)
             "enclosure" -> {
                 val url = parser.getAttributeValue(null, "url")
                 val type = parser.getAttributeValue(null, "type")
@@ -372,7 +381,14 @@ object Text {
 
     private val TAGS = Regex("""<[^>]*>""")
     private val SPACES = Regex("""\s+""")
-    private val IMG_SRC = Regex("""<img[^>]+src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val IMG_TAG = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val IMG_ATTRS = listOf(
+        Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""\bdata-src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""\bdata-lazy-src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""\bdata-original\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+    )
+    private val IMG_SRCSET = Regex("""\bsrcset\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
     private val ENTITIES = mapOf(
         "nbsp" to " ", "mdash" to "—", "ndash" to "–", "laquo" to "«", "raquo" to "»",
@@ -407,12 +423,25 @@ object Text {
         return plain.take(maxLength).trimEnd() + "…"
     }
 
-    /** Первая картинка из HTML (src, затем data-src). */
+    /** Первая картинка из HTML (src, data-src, data-lazy-src, data-original, srcset; пропускает data: URI). */
     fun firstImage(html: String?): String? {
         if (html.isNullOrBlank()) return null
-        IMG_SRC.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        Regex("""<img[^>]+data-src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-            .find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        for (match in IMG_TAG.findAll(html)) {
+            val tag = match.value
+            for (attr in IMG_ATTRS) {
+                val url = attr.find(tag)?.groupValues?.getOrNull(1)?.trim()
+                if (!url.isNullOrEmpty() && !url.startsWith("data:", ignoreCase = true)) {
+                    return url
+                }
+            }
+            val srcset = IMG_SRCSET.find(tag)?.groupValues?.getOrNull(1)?.trim()
+            if (!srcset.isNullOrEmpty()) {
+                val first = srcset.substringBefore(',').trim().substringBefore(' ').trim()
+                if (first.isNotEmpty() && !first.startsWith("data:", ignoreCase = true)) {
+                    return first
+                }
+            }
+        }
         return null
     }
 }

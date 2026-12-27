@@ -336,6 +336,11 @@ class FeedRepository(private val db: AppDatabase) {
             ?: extracted.title?.takeIf { it.isNotBlank() }
         db.withTransaction {
             if (article.title.isNullOrBlank() && title != null) articleDao.setTitle(articleId, title)
+            if (article.imageUrl.isNullOrBlank()) {
+                extracted.images.firstOrNull { it.isNotBlank() }?.let { img ->
+                    articleDao.setImageIfMissing(articleId, img)
+                }
+            }
             val previous = articleDao.body(articleId)
             articleDao.upsertBody(
                 ArticleBodyEntity(
@@ -382,7 +387,13 @@ class FeedRepository(private val db: AppDatabase) {
                 val ids = articleDao.insertAll(articles)
                 for (i in articles.indices) {
                     val newId = ids.getOrNull(i) ?: -1L
-                    if (newId == -1L) continue
+                    if (newId == -1L) {
+                        val img = articles[i].imageUrl
+                        if (!img.isNullOrBlank()) {
+                            articleDao.fillImageIfMissing(feedId, articles[i].guid, img)
+                        }
+                        continue
+                    }
                     added++
                     val html = pairs[i].second.contentHtml
                     val plain = if (!html.isNullOrBlank()) {

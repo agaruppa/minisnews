@@ -181,4 +181,60 @@ class FeedParserTest {
             assertTrue(e.message!!.isNotBlank())
         }
     }
+
+    @Test
+    fun `namespace aware parser extracts content encoded and media content images`() {
+        // Имитируем Android Xml.newPullParser(), у которого PROCESS_NAMESPACES = true по умолчанию
+        val nsParser = FeedParser {
+            val f = org.xmlpull.v1.XmlPullParserFactory.newInstance()
+            f.isNamespaceAware = true
+            f.newPullParser()
+        }
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"
+                 xmlns:content="http://purl.org/rss/1.0/modules/content/"
+                 xmlns:media="http://search.yahoo.com/mrss/">
+              <channel>
+                <title>MacStories</title>
+                <item>
+                  <title>Lifetime Achievement</title>
+                  <guid>https://www.macstories.net/?p=199932</guid>
+                  <link>https://www.macstories.net/stories/award/</link>
+                  <description><![CDATA[Plain text without images]]></description>
+                  <content:encoded><![CDATA[<div class="media-wrapper"><img decoding="async" src="https://cdn.macstories.net/award.jpg" alt=""></div><p>Body</p>]]></content:encoded>
+                </item>
+                <item>
+                  <title>Media Content Post</title>
+                  <guid>media-1</guid>
+                  <link>https://example.com/media-1</link>
+                  <description>No img in description</description>
+                  <media:content url="https://cdn.example.com/hero.webp" medium="image" />
+                </item>
+                <item>
+                  <title>Media Group Post</title>
+                  <guid>group-1</guid>
+                  <link>https://example.com/group-1</link>
+                  <media:group>
+                    <media:thumbnail url="https://cdn.example.com/thumb.png" />
+                  </media:group>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+        val feed = nsParser.parse(xml.toByteArray(), baseUrl = "https://www.macstories.net/feed/")
+        assertEquals(3, feed.items.size)
+        assertEquals("https://cdn.macstories.net/award.jpg", feed.items[0].imageUrl)
+        assertTrue(feed.items[0].contentHtml.orEmpty().contains("award.jpg"))
+        assertEquals("https://cdn.example.com/hero.webp", feed.items[1].imageUrl)
+        assertEquals("https://cdn.example.com/thumb.png", feed.items[2].imageUrl)
+    }
+
+    @Test
+    fun `firstImage skips data uri placeholder and picks data lazy src`() {
+        val html = """
+            <p><img src="data:image/svg+xml;base64,PHN2Zz4=" data-lazy-src="https://cdn.example.com/real.jpg" alt="ok"></p>
+        """.trimIndent()
+        assertEquals("https://cdn.example.com/real.jpg", Text.firstImage(html))
+    }
 }
