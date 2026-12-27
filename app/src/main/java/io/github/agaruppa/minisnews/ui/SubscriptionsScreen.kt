@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
+import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.data.db.FolderEntity
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
@@ -106,6 +109,7 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
     var quotaFeed by remember { mutableStateOf<FeedEntity?>(null) }
     var showImportOpml by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showSortFolders by remember { mutableStateOf(false) }
     var sheetFolder by remember { mutableStateOf<FolderEntity?>(null) }
     var sheetFeed by remember { mutableStateOf<FeedEntity?>(null) }
 
@@ -171,6 +175,19 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
             onDismiss = { showMoreMenu = false },
             actions = listOf(
                 SheetAction(
+                    title = "Новая папка",
+                    subtitle = "Создать категорию для каналов",
+                    icon = Icons.Default.Add,
+                    onClick = { showAddFolder = true },
+                ),
+                SheetAction(
+                    title = "Сортировка папок",
+                    subtitle = "По алфавиту, непрочитанным или числу каналов",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    enabled = folders.size > 1,
+                    onClick = { showSortFolders = true },
+                ),
+                SheetAction(
                     title = "Импорт OPML",
                     subtitle = "Загрузить каналы из файла или буфера",
                     icon = Icons.AutoMirrored.Filled.List,
@@ -186,29 +203,85 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
             ),
         )
     }
-    sheetFolder?.let { folder ->
+    if (showSortFolders) {
         MinisActionSheet(
-            title = folder.name,
-            subtitle = "Действия с папкой",
-            onDismiss = { sheetFolder = null },
+            title = "Сортировка папок",
+            subtitle = "Порядок сохраняется в подписках и боковой шторке",
+            onDismiss = { showSortFolders = false },
             actions = listOf(
+                SheetAction(
+                    title = "По алфавиту (А → Я)",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = { state.sortFolders(FeedRepository.FolderSort.NAME_ASC) },
+                ),
+                SheetAction(
+                    title = "По алфавиту (Я → А)",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = { state.sortFolders(FeedRepository.FolderSort.NAME_DESC) },
+                ),
+                SheetAction(
+                    title = "По числу непрочитанных",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = { state.sortFolders(FeedRepository.FolderSort.UNREAD_DESC) },
+                ),
+                SheetAction(
+                    title = "По количеству каналов",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = { state.sortFolders(FeedRepository.FolderSort.FEEDS_DESC) },
+                ),
+            ),
+        )
+    }
+    sheetFolder?.let { folder ->
+        val sortedFoldersNow = folders.sortedBy { it.position }
+        val idx = sortedFoldersNow.indexOfFirst { it.id == folder.id }
+        val actions = buildList {
+            add(
                 SheetAction(
                     title = "Обновить папку",
                     icon = Icons.Default.Refresh,
                     onClick = { state.refreshFolder(folder) },
-                ),
+                )
+            )
+            if (idx > 0) {
+                add(
+                    SheetAction(
+                        title = "Переместить выше",
+                        icon = Icons.Default.KeyboardArrowUp,
+                        onClick = { state.moveFolder(folder, -1) },
+                    )
+                )
+            }
+            if (idx in 0 until sortedFoldersNow.lastIndex) {
+                add(
+                    SheetAction(
+                        title = "Переместить ниже",
+                        icon = Icons.Default.KeyboardArrowDown,
+                        onClick = { state.moveFolder(folder, +1) },
+                    )
+                )
+            }
+            add(
                 SheetAction(
                     title = "Переименовать",
                     icon = Icons.Default.Edit,
                     onClick = { renameFolder = folder },
-                ),
+                )
+            )
+            add(
                 SheetAction(
                     title = "Удалить папку",
                     icon = Icons.Default.Delete,
                     destructive = true,
                     onClick = { deleteFolder = folder },
-                ),
-            ),
+                )
+            )
+        }
+        MinisActionSheet(
+            title = folder.name,
+            subtitle = "Действия с папкой",
+            onDismiss = { sheetFolder = null },
+            actions = actions,
         )
     }
     sheetFeed?.let { feed ->
@@ -338,7 +411,7 @@ fun SubscriptionsScreen(app: App, onBack: (() -> Unit)? = null) {
                 onRefresh = { state.refreshAll() },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                if (feeds.isEmpty()) {
+                if (feeds.isEmpty() && folders.isEmpty()) {
                     if (loaded) {
                         EmptyState(
                             icon = Icons.AutoMirrored.Filled.List,

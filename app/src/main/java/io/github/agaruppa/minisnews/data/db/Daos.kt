@@ -30,6 +30,9 @@ interface FolderDao {
     @Query("DELETE FROM folders WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("UPDATE folders SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: Long, position: Int)
+
     @Query("SELECT COUNT(*) FROM folders")
     suspend fun count(): Int
 

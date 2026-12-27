@@ -42,28 +42,45 @@ class LauncherThemeReader(private val context: Context) {
         } ?: return null
         return cursor.use { c ->
             if (!c.moveToFirst()) return null
-            fun str(name: String): String? {
-                val i = c.getColumnIndex(name)
-                return if (i >= 0 && !c.isNull(i)) c.getString(i) else null
+            fun str(vararg names: String): String? {
+                for (name in names) {
+                    val i = c.getColumnIndex(name)
+                    if (i >= 0 && !c.isNull(i)) return c.getString(i)
+                }
+                return null
+            }
+            fun color(vararg names: String): Long? {
+                for (name in names) {
+                    val i = c.getColumnIndex(name)
+                    if (i < 0 || c.isNull(i)) continue
+                    val asHex = MinisPalette.parseHex(runCatching { c.getString(i) }.getOrNull())
+                    if (asHex != null) return asHex
+                    val asInt = runCatching { c.getInt(i) }.getOrNull()
+                    if (asInt != null) return asInt.toLong() and 0xFFFFFFFFL
+                }
+                return null
             }
             val dark = when (val d = str("dark")) {
                 null -> null
                 "1", "true", "TRUE" -> true
                 else -> d.toIntOrNull()?.let { it != 0 }
             }
-            val background = MinisPalette.parseHex(str("background")) ?: return null
+            val background = color("background", "bg") ?: return null
+            val surface = color("surface") ?: background
+            val isDark = dark ?: (((background shr 16) and 0xFF) * 299 +
+                ((background shr 8) and 0xFF) * 587 + (background and 0xFF) * 114 < 128_000)
             MinisPalette(
-                preset = str("preset") ?: "minis",
-                dark = dark ?: false,
+                preset = str("preset", "theme_id") ?: "minis",
+                dark = isDark,
                 background = background,
-                surface = MinisPalette.parseHex(str("surface")) ?: background,
-                surfaceVariant = MinisPalette.parseHex(str("surfaceVariant")) ?: background,
-                primary = MinisPalette.parseHex(str("primary")) ?: 0xFF1F6F5C,
-                onPrimary = MinisPalette.parseHex(str("onPrimary")) ?: 0xFFFFFFFF,
-                cardContainer = MinisPalette.parseHex(str("cardContainer")) ?: background,
-                textColor = MinisPalette.parseHex(str("textColor")) ?: 0xFF1B1B18,
+                surface = surface,
+                surfaceVariant = color("surfaceVariant") ?: surface,
+                primary = color("primary", "accent") ?: 0xFF1F6F5C,
+                onPrimary = color("onPrimary") ?: 0xFFFFFFFF,
+                cardContainer = color("cardContainer") ?: surface,
+                textColor = color("textColor", "text") ?: if (isDark) 0xFFE6E9E4 else 0xFF1B1B18,
                 textColorMode = str("textColorMode") ?: "auto",
-                updatedAt = str("updatedAt")?.toLongOrNull() ?: System.currentTimeMillis(),
+                updatedAt = str("updatedAt", "updated_at")?.toLongOrNull() ?: System.currentTimeMillis(),
                 fromLauncher = true,
             )
         }

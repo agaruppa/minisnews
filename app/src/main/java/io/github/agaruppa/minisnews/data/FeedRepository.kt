@@ -117,6 +117,13 @@ class FeedRepository(private val db: AppDatabase) {
 
     // --- папки ---
 
+    enum class FolderSort {
+        NAME_ASC,
+        NAME_DESC,
+        UNREAD_DESC,
+        FEEDS_DESC,
+    }
+
     suspend fun addFolder(name: String): Long =
         folderDao.insert(FolderEntity(name = name.trim(), position = folderDao.count()))
 
@@ -124,6 +131,57 @@ class FeedRepository(private val db: AppDatabase) {
         folderDao.update(folder.copy(name = name.trim()))
 
     suspend fun deleteFolder(folderId: Long) = folderDao.deleteById(folderId)
+
+    /** Сохраняет явный порядок папок (индекс в списке → колонка position). */
+    suspend fun reorderFolders(orderedIds: List<Long>) {
+        if (orderedIds.isEmpty()) return
+        db.withTransaction {
+            orderedIds.forEachIndexed { idx, id ->
+                folderDao.setPosition(id, idx)
+            }
+        }
+    }
+
+    /** Сдвигает папку на [delta] (-1 выше, +1 ниже) среди отсортированного списка папок. */
+    suspend fun moveFolder(folderId: Long, delta: Int): Boolean {
+        if (delta == 0) return false
+        val list = folderDao.getAll().sortedWith(compareBy<FolderEntity> { it.position }.thenBy { it.name.lowercase() })
+        val idx = list.indexOfFirst { it.id == folderId }
+        if (idx < 0) return false
+        val target = (idx + delta).coerceIn(0, list.lastIndex)
+        if (target == idx) return false
+        val mutable = list.toMutableList()
+        val item = mutable.removeAt(idx)
+        mutable.add(target, item)
+        reorderFolders(mutable.map { it.id })
+        return true
+    }
+
+    /** Сортирует все папки по выбранному правилу и закрепляет порядок в БД. */
+    suspend fun sortFolders(
+        mode: FolderSort,
+        feeds: List<FeedEntity>? = null,
+        unreadByFeed: Map<Long, Int> = emptyMap(),
+    ) {
+        val list = folderDao.getAll()
+        if (list.size < 2) return
+        val feedsByFolder = (feeds ?: feedDao.getAll()).groupBy { it.folderId }
+        val sorted = when (mode) {
+            FolderSort.NAME_ASC -> list.sortedBy { it.name.lowercase() }
+            FolderSort.NAME_DESC -> list.sortedByDescending { it.name.lowercase() }
+            FolderSort.UNREAD_DESC -> list.sortedWith(
+                compareByDescending<FolderEntity> { f ->
+                    feedsByFolder[f.id].orEmpty().sumOf { unreadByFeed[it.id] ?: 0 }
+                }.thenBy { it.name.lowercase() }
+            )
+            FolderSort.FEEDS_DESC -> list.sortedWith(
+                compareByDescending<FolderEntity> { f ->
+                    feedsByFolder[f.id]?.size ?: 0
+                }.thenBy { it.name.lowercase() }
+            )
+        }
+        reorderFolders(sorted.map { it.id })
+    }
 
     // --- OPML ---
 

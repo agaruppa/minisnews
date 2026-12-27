@@ -32,9 +32,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.FeedRepository
+import io.github.agaruppa.minisnews.theme.ThemeRules
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -521,11 +523,11 @@ internal fun ReaderSettingsSection(
 // --- 5.4 Отображение и Облик -------------------------------------------------
 
 private val THEME_MODES = listOf(
-    "dynamic" to "Обои",
-    "system" to "По системе",
-    "launcher" to "Как в лончере",
-    "light" to "Светлая",
-    "dark" to "Тёмная",
+    ThemeRules.MODE_LAUNCHER to "Как в Minis Launcher",
+    ThemeRules.MODE_DYNAMIC to "Обои (Material You)",
+    ThemeRules.MODE_SYSTEM to "По системе",
+    ThemeRules.MODE_LIGHT to "Светлая",
+    ThemeRules.MODE_DARK to "Тёмная",
 )
 
 private val UI_TEXT_SCALES = listOf(
@@ -542,6 +544,17 @@ internal fun DisplaySettingsSection(
     settings: AppSettings,
     scope: CoroutineScope,
 ) {
+    val palette by app.themeRepository.palette.collectAsStateWithLifecycle()
+    val themeSubtitle = when (settings.themeMode) {
+        ThemeRules.MODE_LAUNCHER -> if (palette.fromLauncher) {
+            "Синхронизировано с Minis Launcher (${palette.preset})"
+        } else {
+            "Minis Launcher не найден, используется системная"
+        }
+        ThemeRules.MODE_DYNAMIC -> "Цвета обоев Material You (Android 12+)"
+        else -> "Можно синхронизировать палитру с Minis Launcher"
+    }
+
     SectionTitle("Экран")
     SwitchRow(
         title = "Полноэкранный режим",
@@ -554,11 +567,25 @@ internal fun DisplaySettingsSection(
     SectionTitle("Оформление")
     ChoiceRow(
         title = "Тема",
-        subtitle = "«Обои» — цвета Material You (Android 12+)",
+        subtitle = themeSubtitle,
         options = THEME_MODES,
         selected = settings.themeMode,
-        onSelect = { v -> scope.launch { app.settings.setThemeMode(v) } },
+        onSelect = { v ->
+            scope.launch {
+                app.settings.setThemeMode(v)
+                if (v == ThemeRules.MODE_LAUNCHER) {
+                    app.themeRepository.refresh()
+                }
+            }
+        },
     )
+    if (settings.themeMode == ThemeRules.MODE_LAUNCHER && !palette.fromLauncher) {
+        SettingsActionRow(
+            title = "Повторить чтение темы из Minis Launcher",
+            subtitle = "Запросить палитру у провайдера лончера",
+            onClick = { scope.launch { app.themeRepository.refresh() } },
+        )
+    }
     ChoiceRow(
         title = "Размер текста интерфейса",
         options = UI_TEXT_SCALES,

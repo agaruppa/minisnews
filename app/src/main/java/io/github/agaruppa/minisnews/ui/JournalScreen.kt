@@ -42,12 +42,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -89,6 +93,7 @@ import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.data.db.FeedEntity
+import io.github.agaruppa.minisnews.data.db.FolderEntity
 import io.github.agaruppa.minisnews.refresh.RefreshScope
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.launch
@@ -161,11 +166,16 @@ fun JournalScreen(
     val coroutines = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
-    // Раскрытые категории в боковой шторке и быстрые действия над каналом.
+    // Раскрытые категории в боковой шторке и быстрые действия над каналом и папкой.
     var expandedFolders by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var drawerFeedSheet by remember { mutableStateOf<FeedEntity?>(null) }
     var drawerMoveFeed by remember { mutableStateOf<FeedEntity?>(null) }
     var drawerDeleteFeed by remember { mutableStateOf<FeedEntity?>(null) }
+    var drawerShowAddFolder by remember { mutableStateOf(false) }
+    var drawerShowSortFolders by remember { mutableStateOf(false) }
+    var drawerFolderSheet by remember { mutableStateOf<FolderEntity?>(null) }
+    var drawerRenameFolder by remember { mutableStateOf<FolderEntity?>(null) }
+    var drawerDeleteFolder by remember { mutableStateOf<FolderEntity?>(null) }
 
     // Полноэкранный режим: меню скрыты, нижняя капсула свёрнута в кнопку у левого края;
     // прокрутка вниз автоматически сворачивает открытые меню обратно.
@@ -607,21 +617,45 @@ fun JournalScreen(
                         )
                     }
 
-                    if (sortedFolders.isNotEmpty() || feeds.isNotEmpty()) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.Gap))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Dimensions.Screen, vertical = Dimensions.GapHalf),
-                            verticalAlignment = Alignment.CenterVertically,
+                    HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.Gap))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = Dimensions.Screen, end = Dimensions.GapHalf, top = Dimensions.GapTiny, bottom = Dimensions.GapTiny),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Категории и каналы",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { drawerShowAddFolder = true },
+                            modifier = Modifier.size(Dimensions.IconBadge),
                         ) {
-                            Text(
-                                text = "Категории и каналы",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Новая папка",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(Dimensions.FloatingBarIcon),
                             )
                         }
+                        if (sortedFolders.size > 1) {
+                            IconButton(
+                                onClick = { drawerShowSortFolders = true },
+                                modifier = Modifier.size(Dimensions.IconBadge),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Сортировка папок",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                                )
+                            }
+                        }
+                    }
+                    if (sortedFolders.isNotEmpty() || feeds.isNotEmpty()) {
                         for (folder in sortedFolders) {
                             val inFolder = feeds.filter { it.folderId == folder.id }
                             val folderUnread = if (ui.unreadBadgeFolders) {
@@ -642,13 +676,16 @@ fun JournalScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = Dimensions.Touch)
-                                        .clickable {
-                                            state.selectFolder(folder.id)
-                                            coroutines.launch {
-                                                drawerState.close()
-                                                listState.scrollToItem(0)
-                                            }
-                                        }
+                                        .combinedClickable(
+                                            onClick = {
+                                                state.selectFolder(folder.id)
+                                                coroutines.launch {
+                                                    drawerState.close()
+                                                    listState.scrollToItem(0)
+                                                }
+                                            },
+                                            onLongClick = { drawerFolderSheet = folder },
+                                        )
                                         .padding(start = Dimensions.GapHalf, end = Dimensions.CardPadding),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -1084,6 +1121,165 @@ fun JournalScreen(
                 )
             }
         }
+    }
+
+    // Быстрое управление папками прямо из боковой шторки (создание, сортировка, долгий тап).
+    if (drawerShowAddFolder) {
+        MinisInputSheet(
+            title = "Новая папка",
+            label = "Название папки",
+            initial = "",
+            confirmLabel = "Создать",
+            onDismiss = { drawerShowAddFolder = false },
+            onConfirm = { name ->
+                val clean = name.trim()
+                drawerShowAddFolder = false
+                if (clean.isNotEmpty()) {
+                    app.appScope.launch {
+                        if (app.feedRepository.folderList().any { it.name.equals(clean, ignoreCase = true) }) {
+                            snackbar.showSnackbar("Папка «$clean» уже есть")
+                        } else {
+                            app.feedRepository.addFolder(clean)
+                            snackbar.showSnackbar("Папка создана: $clean")
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    if (drawerShowSortFolders) {
+        MinisActionSheet(
+            title = "Сортировка папок",
+            subtitle = "Порядок сохраняется в шторке и в подписках",
+            onDismiss = { drawerShowSortFolders = false },
+            actions = listOf(
+                SheetAction(
+                    title = "По алфавиту (А → Я)",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = {
+                        app.appScope.launch {
+                            app.feedRepository.sortFolders(FeedRepository.FolderSort.NAME_ASC, feeds, unreadByFeed)
+                            snackbar.showSnackbar("Папки отсортированы (А → Я)")
+                        }
+                    },
+                ),
+                SheetAction(
+                    title = "По алфавиту (Я → А)",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = {
+                        app.appScope.launch {
+                            app.feedRepository.sortFolders(FeedRepository.FolderSort.NAME_DESC, feeds, unreadByFeed)
+                            snackbar.showSnackbar("Папки отсортированы (Я → А)")
+                        }
+                    },
+                ),
+                SheetAction(
+                    title = "По числу непрочитанных",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = {
+                        app.appScope.launch {
+                            app.feedRepository.sortFolders(FeedRepository.FolderSort.UNREAD_DESC, feeds, unreadByFeed)
+                            snackbar.showSnackbar("Папки отсортированы по непрочитанным")
+                        }
+                    },
+                ),
+                SheetAction(
+                    title = "По количеству каналов",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = {
+                        app.appScope.launch {
+                            app.feedRepository.sortFolders(FeedRepository.FolderSort.FEEDS_DESC, feeds, unreadByFeed)
+                            snackbar.showSnackbar("Папки отсортированы по числу каналов")
+                        }
+                    },
+                ),
+            ),
+        )
+    }
+
+    drawerFolderSheet?.let { folder ->
+        val idx = sortedFolders.indexOfFirst { it.id == folder.id }
+        val actions = buildList {
+            if (idx > 0) {
+                add(
+                    SheetAction(
+                        title = "Переместить выше",
+                        icon = Icons.Default.KeyboardArrowUp,
+                        onClick = {
+                            app.appScope.launch { app.feedRepository.moveFolder(folder.id, -1) }
+                        },
+                    )
+                )
+            }
+            if (idx in 0 until sortedFolders.lastIndex) {
+                add(
+                    SheetAction(
+                        title = "Переместить ниже",
+                        icon = Icons.Default.KeyboardArrowDown,
+                        onClick = {
+                            app.appScope.launch { app.feedRepository.moveFolder(folder.id, +1) }
+                        },
+                    )
+                )
+            }
+            add(
+                SheetAction(
+                    title = "Переименовать папку",
+                    icon = Icons.Default.Edit,
+                    onClick = { drawerRenameFolder = folder },
+                )
+            )
+            add(
+                SheetAction(
+                    title = "Удалить папку",
+                    subtitle = "Каналы останутся в «Без категории»",
+                    icon = Icons.Default.Delete,
+                    destructive = true,
+                    onClick = { drawerDeleteFolder = folder },
+                )
+            )
+        }
+        MinisActionSheet(
+            title = folder.name,
+            subtitle = "Действия с папкой",
+            onDismiss = { drawerFolderSheet = null },
+            actions = actions,
+        )
+    }
+
+    drawerRenameFolder?.let { folder ->
+        MinisInputSheet(
+            title = "Переименовать папку",
+            label = "Название",
+            initial = folder.name,
+            confirmLabel = "Сохранить",
+            onDismiss = { drawerRenameFolder = null },
+            onConfirm = { name ->
+                val clean = name.trim()
+                drawerRenameFolder = null
+                if (clean.isNotEmpty()) {
+                    app.appScope.launch { app.feedRepository.renameFolder(folder, clean) }
+                }
+            },
+        )
+    }
+
+    drawerDeleteFolder?.let { folder ->
+        MinisConfirmSheet(
+            title = "Удалить папку «${folder.name}»?",
+            message = "Каналы останутся, но будут в списке «Без категории».",
+            confirmLabel = "Удалить",
+            destructive = true,
+            onDismiss = { drawerDeleteFolder = null },
+            onConfirm = {
+                app.appScope.launch {
+                    if (query.folderId == folder.id) state.selectFolder(null)
+                    app.feedRepository.deleteFolder(folder.id)
+                    snackbar.showSnackbar("Папка удалена: ${folder.name}")
+                }
+            },
+        )
     }
 
     // Быстрое управление каналом прямо из боковой шторки (долгий тап по каналу).

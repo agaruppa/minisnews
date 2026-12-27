@@ -175,6 +175,24 @@ class SubscriptionsState(
         }
     }
 
+    /** Переместить папку выше (-1) или ниже (+1). */
+    fun moveFolder(folder: FolderEntity, delta: Int) {
+        scope.launch { repo.moveFolder(folder.id, delta) }
+    }
+
+    /** Отсортировать папки по выбранному правилу. */
+    fun sortFolders(mode: FeedRepository.FolderSort) {
+        scope.launch {
+            repo.sortFolders(mode, feeds.value, unreadByFeed.value)
+            _message.value = when (mode) {
+                FeedRepository.FolderSort.NAME_ASC -> "Папки отсортированы (А → Я)"
+                FeedRepository.FolderSort.NAME_DESC -> "Папки отсортированы (Я → А)"
+                FeedRepository.FolderSort.UNREAD_DESC -> "Папки отсортированы по непрочитанным"
+                FeedRepository.FolderSort.FEEDS_DESC -> "Папки отсортированы по числу каналов"
+            }
+        }
+    }
+
     /**
      * Импорт OPML (файл, буфер обмена, внешний intent): один путь для всех источников.
      * Текст не похож на OPML — сообщение до разбора; иначе «Добавлено каналов: N, пропущено: M».

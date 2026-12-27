@@ -4,6 +4,7 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import io.github.agaruppa.minisnews.data.SettingsRepository
@@ -57,9 +58,14 @@ class ThemeRepository(
         observeLauncher()
         scope.launch {
             settings.settings.collect { s ->
+                val switchedToLauncher = mode != ThemeRules.MODE_LAUNCHER && s.themeMode == ThemeRules.MODE_LAUNCHER
                 mode = s.themeMode
                 emit()
-                refreshIfNeeded()
+                if (switchedToLauncher) {
+                    refresh()
+                } else {
+                    refreshIfNeeded()
+                }
             }
         }
         scope.launch {
@@ -72,11 +78,14 @@ class ThemeRepository(
         val handler = Handler(Looper.getMainLooper())
         val obs = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
+                onChange(selfChange, null)
+            }
+
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
                 scope.launch {
                     // Кэш устарел: провайдер сказал, что тема поменялась.
                     settings.clearLauncherTheme()
-                    launcherPalette = reader.read()
-                    emit()
+                    refresh()
                 }
             }
         }
@@ -89,6 +98,13 @@ class ThemeRepository(
                 LauncherThemeContract.THEME_URI, true, obs
             )
         }
+    }
+
+    /** Мягкое обновление темы из лончера (например, при возврате в приложение в onResume). */
+    fun refreshFromLauncherAsync() {
+        if (mode != ThemeRules.MODE_LAUNCHER && mode.isNotEmpty()) return
+        refreshJob?.cancel()
+        refreshJob = scope.launch { refresh() }
     }
 
     private suspend fun loadFromCache() {
