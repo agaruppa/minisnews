@@ -139,4 +139,97 @@ class GesturesTest {
             assertEquals(value == SwipeValues.DISABLED, action == JournalHorizontalAction.DISABLED)
         }
     }
+
+    @Test
+    fun resolveStrictRejectsDiagonalThumbScroll() {
+        // Диагональная прокрутка пальцем: dx чуть больше dy, но соотношение < 2.2 — не свайп.
+        val g = Gestures.resolveStrict(
+            vertical = -90f,
+            horizontal = -120f,
+            totalAbsVertical = 95f,
+            totalAbsHorizontal = 125f,
+            thresholdDp = Gestures.HORIZONTAL_THRESHOLD_DP,
+            durationMs = 200L,
+        )
+        assertEquals(SwipeGesture.None, g)
+    }
+
+    @Test
+    fun resolveStrictRejectsUpDownScrollWithSidewaysDrift() {
+        // Пользователь прокрутил вниз и обратно вверх (net dy = 0), сместив палец вбок:
+        // суммарный вертикальный путь totalAbsVertical большой — горизонтальный свайп не срабатывает.
+        val g = Gestures.resolveStrict(
+            vertical = 0f,
+            horizontal = -140f,
+            totalAbsVertical = 200f,
+            totalAbsHorizontal = 140f,
+            thresholdDp = Gestures.HORIZONTAL_THRESHOLD_DP,
+            durationMs = 300L,
+        )
+        assertEquals(SwipeGesture.None, g)
+    }
+
+    @Test
+    fun resolveStrictRejectsWhenListScrolledOrLongPressOrWiggle() {
+        // Список сдвинулся по вертикали за время жеста — не свайп.
+        assertEquals(
+            SwipeGesture.None,
+            Gestures.resolveStrict(
+                vertical = 0f,
+                horizontal = -150f,
+                totalAbsVertical = 10f,
+                totalAbsHorizontal = 150f,
+                thresholdDp = Gestures.HORIZONTAL_THRESHOLD_DP,
+                durationMs = 200L,
+                scrolled = true,
+            ),
+        )
+        // Долгое нажатие с последующим уходом пальца — не свайп.
+        assertEquals(
+            SwipeGesture.None,
+            Gestures.resolveStrict(
+                vertical = 0f,
+                horizontal = -150f,
+                totalAbsVertical = 10f,
+                totalAbsHorizontal = 150f,
+                thresholdDp = Gestures.HORIZONTAL_THRESHOLD_DP,
+                durationMs = 950L,
+            ),
+        )
+        // Дёрганье влево-вправо (немонотонное движение) — не свайп.
+        assertEquals(
+            SwipeGesture.None,
+            Gestures.resolveStrict(
+                vertical = 0f,
+                horizontal = -120f,
+                totalAbsVertical = 10f,
+                totalAbsHorizontal = 260f,
+                thresholdDp = Gestures.HORIZONTAL_THRESHOLD_DP,
+                durationMs = 250L,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveStrictAcceptsDeliberateHorizontalAndEdgeVerticalSwipes() {
+        val left = Gestures.resolveStrict(
+            vertical = -18f,
+            horizontal = -140f,
+            totalAbsVertical = 24f,
+            totalAbsHorizontal = 145f,
+            thresholdDp = Gestures.HORIZONTAL_THRESHOLD_DP,
+            durationMs = 240L,
+        )
+        assertEquals(SwipeGesture.Horizontal(SwipeDirection.LEFT), left)
+
+        val edgeUp = Gestures.resolveStrict(
+            vertical = -150f,
+            horizontal = 20f,
+            totalAbsVertical = 155f,
+            totalAbsHorizontal = 25f,
+            thresholdDp = Gestures.EDGE_VERTICAL_THRESHOLD_DP,
+            durationMs = 280L,
+        )
+        assertEquals(SwipeGesture.Vertical(SwipeDirection.UP), edgeUp)
+    }
 }

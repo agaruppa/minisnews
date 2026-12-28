@@ -73,14 +73,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,6 +98,16 @@ import io.github.agaruppa.minisnews.data.db.FolderEntity
 import io.github.agaruppa.minisnews.refresh.RefreshScope
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.launch
+
+private data class ScrollFrame(
+    val scopeKey: Any?,
+    val rows: List<ScrollReadTracker.RowSnapshot>,
+    val firstVisibleIndex: Int,
+    val isScrolling: Boolean,
+    val visibleIndices: List<Int>,
+    val markReadOnScroll: Boolean,
+    val filter: JournalFilter,
+)
 
 /** Строка классического списка (раскладки «Карточки» и «Компактный»). */
 private sealed interface JournalRow {
@@ -159,6 +170,8 @@ fun JournalScreen(
     val titlesOn by state.translateTitles.collectAsStateWithLifecycle()
     val targetLang by state.translateLang.collectAsStateWithLifecycle()
     val ui by state.uiSettings.collectAsStateWithLifecycle()
+    val pendingScrollRead by state.pendingScrollRead.collectAsStateWithLifecycle()
+    val reanchorRequest by state.reanchorRequest.collectAsStateWithLifecycle()
     state.selectionGuard.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -178,32 +191,40 @@ fun JournalScreen(
     var drawerDeleteFolder by remember { mutableStateOf<FolderEntity?>(null) }
 
     // Полноэкранный режим: меню скрыты, нижняя капсула свёрнута в кнопку у левого края;
-    // прокрутка вниз автоматически сворачивает открытые меню обратно.
+    // прокрутка вниз автоматически сворачивает открытые меню обратно (через snapshotFlow —
+    // без рекомпозиции всего экрана на каждый пиксель прокрутки).
     var fullscreenMenuOpen by remember(ui.fullscreen) { mutableStateOf(false) }
-    var prevScrollIndex by remember { mutableStateOf(0) }
-    var prevScrollOffset by remember { mutableStateOf(0) }
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, ui.fullscreen) {
-        val idx = listState.firstVisibleItemIndex
-        val off = listState.firstVisibleItemScrollOffset
-        val scrolledDown = idx > prevScrollIndex || (idx == prevScrollIndex && off > prevScrollOffset + 16)
-        if (ui.fullscreen && fullscreenMenuOpen && scrolledDown) {
-            fullscreenMenuOpen = false
-        }
-        prevScrollIndex = idx
-        prevScrollOffset = off
+    val currentFullscreenMenuOpen by rememberUpdatedState(fullscreenMenuOpen)
+    LaunchedEffect(listState, ui.fullscreen) {
+        if (!ui.fullscreen) return@LaunchedEffect
+        var prevIdx = listState.firstVisibleItemIndex
+        var prevOff = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                val scrolledDown = idx > prevIdx || (idx == prevIdx && off > prevOff + 16)
+                if (currentFullscreenMenuOpen && scrolledDown) {
+                    fullscreenMenuOpen = false
+                }
+                prevIdx = idx
+                prevOff = off
+            }
     }
 
     // Автоперевод заголовков видимых статей пакетно (если включён в настройках).
-    LaunchedEffect(articles, titlesOn, targetLang, listState.firstVisibleItemIndex) {
-        if (titlesOn && articles.isNotEmpty()) {
-            val approxStart = if (ui.listLayout == ListLayouts.JOURNAL) {
-                (listState.firstVisibleItemIndex * 2 - 2).coerceAtLeast(0)
-            } else {
-                listState.firstVisibleItemIndex.coerceAtLeast(0)
+    val currentArticles by rememberUpdatedState(articles)
+    LaunchedEffect(listState, titlesOn, targetLang, ui.listLayout) {
+        if (!titlesOn) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex to currentArticles }
+            .collect { (firstIdx, list) ->
+                if (list.isEmpty()) return@collect
+                val approxStart = if (ui.listLayout == ListLayouts.JOURNAL) {
+                    (firstIdx * 2 - 2).coerceAtLeast(0)
+                } else {
+                    firstIdx.coerceAtLeast(0)
+                }
+                val slice = list.drop(approxStart).take(24)
+                state.translateVisibleTitles(slice, targetLang)
             }
-            val slice = articles.drop(approxStart).take(24)
-            state.translateVisibleTitles(slice, targetLang)
-        }
     }
 
     fun openInBrowser(card: ArticleCard) {
@@ -385,51 +406,115 @@ fun JournalScreen(
     }
 
     // Отмечать прочитанным при прокрутке:
-    // в режимах «Все» и «Звёзды» пишем сразу; в «Непрочитанные» откладываем запись до ухода
-    // с экрана / смены фильтра / конца списка, но сразу приглушаем карточки, чтобы список не прыгал.
-    var maxPassedIndex by remember(query.filter, query.feedId, query.folderId, isMagazine) { mutableStateOf(0) }
-    var pendingScrollRead by remember(query.filter, query.feedId, query.folderId) { mutableStateOf<Set<Long>>(emptySet()) }
-
-    DisposableEffect(query.filter, query.feedId, query.folderId) {
-        onDispose {
-            if (pendingScrollRead.isNotEmpty()) {
-                state.markReadBatch(pendingScrollRead)
+    // Снимок строк для трекера + отслеживание видимых непрочитанных ID.
+    val rowSnapshots: List<ScrollReadTracker.RowSnapshot> = remember(
+        magazineRows,
+        classicRows,
+        isMagazine,
+        pendingScrollRead,
+    ) {
+        if (isMagazine) {
+            magazineRows.map { r ->
+                val unread = when (r) {
+                    is MagazineRow.Hero -> if (!r.card.isRead && r.card.id !in pendingScrollRead) listOf(r.card.id) else emptyList()
+                    is MagazineRow.Pair -> buildList(2) {
+                        if (!r.left.isRead && r.left.id !in pendingScrollRead) add(r.left.id)
+                        r.right?.let { if (!it.isRead && it.id !in pendingScrollRead) add(it.id) }
+                    }
+                    is MagazineRow.FeedHeader -> emptyList()
+                }
+                ScrollReadTracker.RowSnapshot(key = r.key, unreadArticleIds = unread)
+            }
+        } else {
+            classicRows.map { r ->
+                val unread = if (r is JournalRow.Card && !r.card.isRead && r.card.id !in pendingScrollRead) {
+                    listOf(r.card.id)
+                } else {
+                    emptyList()
+                }
+                ScrollReadTracker.RowSnapshot(key = r.key, unreadArticleIds = unread)
             }
         }
     }
 
-    LaunchedEffect(listState.firstVisibleItemIndex, ui.markReadOnScroll, isMagazine, articles.size) {
-        if (!ui.markReadOnScroll) return@LaunchedEffect
-        val firstVis = listState.firstVisibleItemIndex
-        if (firstVis <= maxPassedIndex) return@LaunchedEffect
-        val newlyPassed = ArrayList<Long>()
-        if (isMagazine) {
-            val end = firstVis.coerceAtMost(magazineRows.size)
-            for (idx in maxPassedIndex until end) {
-                when (val r = magazineRows[idx]) {
-                    is MagazineRow.Hero -> if (!r.card.isRead) newlyPassed.add(r.card.id)
-                    is MagazineRow.Pair -> {
-                        if (!r.left.isRead) newlyPassed.add(r.left.id)
-                        r.right?.let { if (!it.isRead) newlyPassed.add(it.id) }
+    val currentRowSnapshots by rememberUpdatedState(rowSnapshots)
+    val currentMarkReadOnScroll by rememberUpdatedState(ui.markReadOnScroll)
+    val currentFilter by rememberUpdatedState(query.filter)
+    val scrollScopeKey = remember(query.filter, query.feedId, query.folderId, isMagazine) {
+        listOf(query.filter, query.feedId, query.folderId, isMagazine)
+    }
+    val currentScrollScopeKey by rememberUpdatedState(scrollScopeKey)
+
+    LaunchedEffect(ui.markReadOnScroll) {
+        if (!ui.markReadOnScroll) {
+            state.flushPendingScrollRead(preservePosition = false)
+        }
+    }
+
+    LaunchedEffect(listState) {
+        val tracker = ScrollReadTracker()
+        snapshotFlow {
+            ScrollFrame(
+                scopeKey = currentScrollScopeKey,
+                rows = currentRowSnapshots,
+                firstVisibleIndex = listState.firstVisibleItemIndex,
+                isScrolling = listState.isScrollInProgress,
+                visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index },
+                markReadOnScroll = currentMarkReadOnScroll,
+                filter = currentFilter,
+            )
+        }.collect { frame ->
+            val visibleUnread = ArrayList<Long>()
+            for (idx in frame.visibleIndices) {
+                frame.rows.getOrNull(idx)?.unreadArticleIds?.let { visibleUnread.addAll(it) }
+            }
+            state.updateVisibleUnreadIds(visibleUnread)
+
+            if (!frame.markReadOnScroll) {
+                tracker.reset()
+                return@collect
+            }
+            val passed = tracker.onFrame(
+                scopeKey = frame.scopeKey,
+                rows = frame.rows,
+                firstVisibleIndex = frame.firstVisibleIndex,
+                isScrolling = frame.isScrolling,
+            )
+            if (passed.isNotEmpty()) {
+                state.markScrolledRead(passed)
+            }
+            // В режимах «Все» и «Звёзды» записываем пачку в БД сразу по остановке прокрутки
+            // (без микрофризов Room во время самого скролла). В «Непрочитанные» запись идёт
+            // на ON_STOP, при смене фильтра/канала и при обновлении — список не прыгает.
+            if (!frame.isScrolling && frame.filter != JournalFilter.UNREAD) {
+                state.flushPendingScrollRead(preservePosition = false)
+            }
+        }
+    }
+
+    // После сброса отложенных отметок на ON_STOP в фильтре «Непрочитанные» возвращаем список
+    // точно к той статье, на которой остановился пользователь.
+    LaunchedEffect(reanchorRequest, magazineRows, classicRows, isMagazine) {
+        val req = reanchorRequest ?: return@LaunchedEffect
+        if (articles.any { it.id in req.flushedIds }) return@LaunchedEffect
+        val targetIdx = if (isMagazine) {
+            req.candidates.firstNotNullOfOrNull { cid ->
+                magazineRows.indexOfFirst { r ->
+                    when (r) {
+                        is MagazineRow.Hero -> r.card.id == cid
+                        is MagazineRow.Pair -> r.left.id == cid || r.right?.id == cid
+                        is MagazineRow.FeedHeader -> false
                     }
-                    is MagazineRow.FeedHeader -> Unit
-                }
-            }
+                }.takeIf { it >= 0 }
+            } ?: 0
         } else {
-            val end = firstVis.coerceAtMost(classicRows.size)
-            for (idx in maxPassedIndex until end) {
-                val r = classicRows[idx]
-                if (r is JournalRow.Card && !r.card.isRead) newlyPassed.add(r.card.id)
-            }
+            req.candidates.firstNotNullOfOrNull { cid ->
+                classicRows.indexOfFirst { r -> r is JournalRow.Card && r.card.id == cid }
+                    .takeIf { it >= 0 }
+            } ?: 0
         }
-        maxPassedIndex = firstVis
-        if (newlyPassed.isNotEmpty()) {
-            if (query.filter == JournalFilter.UNREAD) {
-                pendingScrollRead = pendingScrollRead + newlyPassed
-            } else {
-                state.markReadBatch(newlyPassed)
-            }
-        }
+        listState.scrollToItem(targetIdx)
+        state.consumeReanchor(req)
     }
 
     fun effectiveCard(card: ArticleCard): ArticleCard =
@@ -447,10 +532,17 @@ fun JournalScreen(
         feeds.filter { it.folderId == null || sortedFolders.none { f -> f.id == it.folderId } }
     }
 
+    val leftAction = Gestures.journalHorizontalAction(ui.journalSwipeLeft)
     val rightAction = Gestures.journalHorizontalAction(ui.journalSwipeRight)
+    val hasJournalHorizontal = leftAction != JournalHorizontalAction.DISABLED ||
+        rightAction != JournalHorizontalAction.DISABLED
+    val hasBottomSwipe = Gestures.listBottomAction(ui.listSwipeBottom) != ListBottomAction.DISABLED
+    // В закрытом состоянии встроенный перехват ModalNavigationDrawer отключён: он ловил
+    // любые мелкие горизонтальные сдвиги по всему экрану и мешал вертикальной прокрутке.
+    // Открытие шторки свайпом вправо обрабатывает строгий horizontalSwipe ниже.
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen || rightAction == JournalHorizontalAction.OPEN_DRAWER,
+        gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -510,10 +602,8 @@ fun JournalScreen(
                         onClick = {
                             state.selectFeed(null)
                             state.setFilter(JournalFilter.UNREAD)
-                            coroutines.launch {
-                                drawerState.close()
-                                listState.scrollToItem(0)
-                            }
+                            coroutines.launch { listState.scrollToItem(0) }
+                            coroutines.launch { drawerState.close() }
                         },
                         modifier = Modifier.padding(itemPad),
                     )
@@ -530,10 +620,8 @@ fun JournalScreen(
                         onClick = {
                             state.selectFeed(null)
                             state.setFilter(JournalFilter.ALL)
-                            coroutines.launch {
-                                drawerState.close()
-                                listState.scrollToItem(0)
-                            }
+                            coroutines.launch { listState.scrollToItem(0) }
+                            coroutines.launch { drawerState.close() }
                         },
                         modifier = Modifier.padding(itemPad),
                     )
@@ -550,10 +638,8 @@ fun JournalScreen(
                         onClick = {
                             state.selectFeed(null)
                             state.setFilter(JournalFilter.STARRED)
-                            coroutines.launch {
-                                drawerState.close()
-                                listState.scrollToItem(0)
-                            }
+                            coroutines.launch { listState.scrollToItem(0) }
+                            coroutines.launch { drawerState.close() }
                         },
                         modifier = Modifier.padding(itemPad),
                     )
@@ -679,10 +765,8 @@ fun JournalScreen(
                                         .combinedClickable(
                                             onClick = {
                                                 state.selectFolder(folder.id)
-                                                coroutines.launch {
-                                                    drawerState.close()
-                                                    listState.scrollToItem(0)
-                                                }
+                                                coroutines.launch { listState.scrollToItem(0) }
+                                                coroutines.launch { drawerState.close() }
                                             },
                                             onLongClick = { drawerFolderSheet = folder },
                                         )
@@ -735,10 +819,8 @@ fun JournalScreen(
                                         indented = true,
                                         onClick = {
                                             state.selectFeed(feed.id)
-                                            coroutines.launch {
-                                                drawerState.close()
-                                                listState.scrollToItem(0)
-                                            }
+                                            coroutines.launch { listState.scrollToItem(0) }
+                                            coroutines.launch { drawerState.close() }
                                         },
                                         onLongClick = { drawerFeedSheet = feed },
                                     )
@@ -767,10 +849,8 @@ fun JournalScreen(
                                     indented = false,
                                     onClick = {
                                         state.selectFeed(feed.id)
-                                        coroutines.launch {
-                                            drawerState.close()
-                                            listState.scrollToItem(0)
-                                        }
+                                        coroutines.launch { listState.scrollToItem(0) }
+                                        coroutines.launch { drawerState.close() }
                                     },
                                     onLongClick = { drawerFeedSheet = feed },
                                 )
@@ -858,11 +938,7 @@ fun JournalScreen(
                 PullToRefreshBox(
                     isRefreshing = refresh.running,
                     onRefresh = {
-                        if (pendingScrollRead.isNotEmpty()) {
-                            state.markReadBatch(pendingScrollRead)
-                            pendingScrollRead = emptySet()
-                            maxPassedIndex = 0
-                        }
+                        state.flushPendingScrollRead(preservePosition = false)
                         state.refreshScope(state.currentScope())
                     },
                     modifier = Modifier
@@ -870,8 +946,12 @@ fun JournalScreen(
                         .fillMaxWidth()
                         .horizontalSwipe(
                             key = "journal-horiz-${ui.journalSwipeLeft}-${ui.journalSwipeRight}",
-                            enabled = isMagazine || (Gestures.rowSwipeAction(ui.listSwipeStart) == RowSwipeAction.DISABLED &&
-                                Gestures.rowSwipeAction(ui.listSwipeEnd) == RowSwipeAction.DISABLED),
+                            enabled = hasJournalHorizontal && (isMagazine || (Gestures.rowSwipeAction(ui.listSwipeStart) == RowSwipeAction.DISABLED &&
+                                Gestures.rowSwipeAction(ui.listSwipeEnd) == RowSwipeAction.DISABLED)),
+                            canTrigger = { !drawerState.isOpen && !listState.isScrollInProgress },
+                            scrollPosition = {
+                                packScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                            },
                             onSwipe = { onJournalHorizontalSwipe(it) },
                         ),
                 ) {
@@ -893,8 +973,13 @@ fun JournalScreen(
                                 .fillMaxSize()
                                 .edgeVerticalSwipe(
                                     key = "journal-magazine",
+                                    enabled = hasBottomSwipe,
                                     atTop = { false },
                                     atBottom = { !listState.canScrollForward },
+                                    canTrigger = { !drawerState.isOpen && !listState.isScrollInProgress },
+                                    scrollPosition = {
+                                        packScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                                    },
                                     onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
                                 ),
                             contentPadding = PaddingValues(
@@ -994,8 +1079,13 @@ fun JournalScreen(
                                 .fillMaxSize()
                                 .edgeVerticalSwipe(
                                     key = "journal-list",
+                                    enabled = hasBottomSwipe,
                                     atTop = { false },
                                     atBottom = { !listState.canScrollForward },
+                                    canTrigger = { !drawerState.isOpen && !listState.isScrollInProgress },
+                                    scrollPosition = {
+                                        packScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                                    },
                                     onSwipe = { if (it == SwipeDirection.UP) onListBottomSwipe() },
                                 ),
                             contentPadding = PaddingValues(bottom = Dimensions.FloatingListBottom),

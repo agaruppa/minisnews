@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.agaruppa.minisnews"
         minSdk = 30
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.1.8"
+        versionCode = 10
+        versionName = "0.1.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

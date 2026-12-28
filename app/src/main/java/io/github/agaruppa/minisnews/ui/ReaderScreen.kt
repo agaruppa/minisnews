@@ -56,7 +56,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -127,18 +129,22 @@ fun ReaderScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    // Автоскрытие всплывающей панели читалки при прокрутке вниз в полноэкранном режиме.
-    var prevReaderIdx by remember { mutableStateOf(0) }
-    var prevReaderOff by remember { mutableStateOf(0) }
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, appSettings.fullscreen) {
-        val idx = listState.firstVisibleItemIndex
-        val off = listState.firstVisibleItemScrollOffset
-        val scrolledDown = idx > prevReaderIdx || (idx == prevReaderIdx && off > prevReaderOff + 16)
-        if (appSettings.fullscreen && readerChromeOpen && scrolledDown) {
-            readerChromeOpen = false
-        }
-        prevReaderIdx = idx
-        prevReaderOff = off
+    // Автоскрытие всплывающей панели читалки при прокрутке вниз в полноэкранном режиме
+    // (через snapshotFlow — без рекомпозиции экрана на каждый пиксель прокрутки).
+    val currentReaderChromeOpen by rememberUpdatedState(readerChromeOpen)
+    LaunchedEffect(listState, appSettings.fullscreen) {
+        if (!appSettings.fullscreen) return@LaunchedEffect
+        var prevIdx = listState.firstVisibleItemIndex
+        var prevOff = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                val scrolledDown = idx > prevIdx || (idx == prevIdx && off > prevOff + 16)
+                if (currentReaderChromeOpen && scrolledDown) {
+                    readerChromeOpen = false
+                }
+                prevIdx = idx
+                prevOff = off
+            }
     }
 
     // Вид читалки (5.3, 5.4): размер шрифта, межстрочный интервал, поля, тема чтения,
@@ -354,22 +360,36 @@ fun ReaderScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
 
-                else -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(readerStyle.background ?: MaterialTheme.colorScheme.background)
-                        .edgeVerticalSwipe(
-                            key = articleId to ui.horizontalScroll,
-                            atTop = { !listState.canScrollBackward },
-                            atBottom = { !listState.canScrollForward },
-                            onSwipe = { onReaderSwipe(it) },
-                        )
-                        .horizontalSwipe(
-                            key = Triple(articleId, ui.swipeLeft, ui.swipeRight),
-                            enabled = !ui.horizontalScroll,
-                            onSwipe = { onReaderSwipe(it) },
-                        ),
-                ) {
+                else -> {
+                    val hasReaderVertical = Gestures.readerSwipeAction(ui.swipeUp) != ReaderSwipeAction.DISABLED ||
+                        Gestures.readerSwipeAction(ui.swipeDown) != ReaderSwipeAction.DISABLED
+                    val hasReaderHorizontal = Gestures.readerSwipeAction(ui.swipeLeft) != ReaderSwipeAction.DISABLED ||
+                        Gestures.readerSwipeAction(ui.swipeRight) != ReaderSwipeAction.DISABLED
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(readerStyle.background ?: MaterialTheme.colorScheme.background)
+                            .edgeVerticalSwipe(
+                                key = articleId to ui.horizontalScroll,
+                                enabled = hasReaderVertical,
+                                atTop = { !listState.canScrollBackward },
+                                atBottom = { !listState.canScrollForward },
+                                canTrigger = { !listState.isScrollInProgress },
+                                scrollPosition = {
+                                    packScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                                },
+                                onSwipe = { onReaderSwipe(it) },
+                            )
+                            .horizontalSwipe(
+                                key = Triple(articleId, ui.swipeLeft, ui.swipeRight),
+                                enabled = !ui.horizontalScroll && hasReaderHorizontal,
+                                canTrigger = { !listState.isScrollInProgress },
+                                scrollPosition = {
+                                    packScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                                },
+                                onSwipe = { onReaderSwipe(it) },
+                            ),
+                    ) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     item(key = "header") {
                         Column(
@@ -563,6 +583,7 @@ fun ReaderScreen(
                         }
                     }
                     item(key = "tail") { Spacer(Modifier.height(Dimensions.FloatingListBottom)) }
+                    }
                     }
                 }
             }

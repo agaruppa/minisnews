@@ -10,7 +10,10 @@ import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.SettingsRepository
 import io.github.agaruppa.minisnews.data.db.AppDatabase
 import io.github.agaruppa.minisnews.net.FeedFetcher
+import io.github.agaruppa.minisnews.parse.FeedFormat
 import io.github.agaruppa.minisnews.parse.FeedParser
+import io.github.agaruppa.minisnews.parse.ParsedFeed
+import io.github.agaruppa.minisnews.parse.ParsedItem
 import io.github.agaruppa.minisnews.refresh.RefreshManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -131,6 +134,59 @@ class JournalNextFeedTest {
             c1.cancel()
             c2.cancel()
             c3.cancel()
+        }
+    }
+
+    @Test
+    fun pendingScrollReadFlushesToDbAndToggleReadRestoresUnread() = runBlocking {
+        val feedId = repo.addFeed("https://example.org/news", "News")
+        repo.saveParsedFeed(
+            feedId = feedId,
+            parsed = ParsedFeed(
+                format = FeedFormat.RSS2,
+                title = "News",
+                siteUrl = "https://example.org",
+                items = listOf(
+                    ParsedItem(guid = "g1", url = "https://example.org/1", title = "One", author = null, publishedAt = 3_000L, summary = null, contentHtml = null, imageUrl = null),
+                    ParsedItem(guid = "g2", url = "https://example.org/2", title = "Two", author = null, publishedAt = 2_000L, summary = null, contentHtml = null, imageUrl = null),
+                    ParsedItem(guid = "g3", url = "https://example.org/3", title = "Three", author = null, publishedAt = 1_000L, summary = null, contentHtml = null, imageUrl = null),
+                ),
+            ),
+            etag = null,
+            lastModified = null,
+        )
+        val collector = scope.launch { state.articles.collect { } }
+        try {
+            state.setFilter(JournalFilter.UNREAD)
+            withTimeout(10_000) {
+                while (state.articles.value.size != 3) delay(20)
+            }
+            val cards = state.articles.value
+            val first = cards[0]
+            val second = cards[1]
+            val third = cards[2]
+
+            // Прокрутили первые две статьи: они в pending, в БД пока непрочитаны (список не прыгает).
+            state.updateVisibleUnreadIds(listOf(third.id))
+            state.markScrolledRead(listOf(first.id, second.id))
+            assertEquals(setOf(first.id, second.id), state.pendingScrollRead.value)
+
+            // Ручной долгий тап по приглушённой статье «Отметить непрочитанной» снимает её из pending.
+            state.toggleRead(second)
+            assertFalse(second.id in state.pendingScrollRead.value)
+
+            // Сброс на ON_STOP записывает оставшуюся (first) в SQLite и ставит запрос на якорь к third.
+            val flushed = state.flushPendingScrollRead(preservePosition = true)
+            assertEquals(setOf(first.id), flushed)
+            withTimeout(10_000) {
+                while (state.pendingScrollRead.value.isNotEmpty() || state.reanchorRequest.value == null) delay(20)
+            }
+            assertTrue("первая статья должна быть прочитана в БД", repo.article(first.id)!!.isRead)
+            assertFalse("вторая осталась непрочитанной", repo.article(second.id)!!.isRead)
+            assertFalse("третья осталась непрочитанной", repo.article(third.id)!!.isRead)
+            assertEquals(listOf(third.id), state.reanchorRequest.value?.candidates)
+        } finally {
+            collector.cancel()
         }
     }
 }

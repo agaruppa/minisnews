@@ -42,6 +42,12 @@ data class JournalQuery(
     val limit: Int = JournalState.PAGE,
 )
 
+/** Запрос на возврат позиции списка после сброса отложенных отметок «прочитано» в фильтре «Непрочитанные». */
+data class ScrollReanchorRequest(
+    val flushedIds: Set<Long>,
+    val candidates: List<Long>,
+)
+
 /**
  * Состояние журнала: фильтр, выбранная папка/канал, страница (LIMIT растёт при прокрутке),
  * счётчики непрочитанных, прогресс обновления, действия со статьями.
@@ -121,6 +127,18 @@ class JournalState(
 
     private var lastAutoRefresh = 0L
 
+    private val _pendingScrollRead = MutableStateFlow<Set<Long>>(emptySet())
+    /** Статьи, прокрученные за верхний край и ожидающие записи в БД (чтобы список не прыгал при прокрутке). */
+    val pendingScrollRead: StateFlow<Set<Long>> = _pendingScrollRead.asStateFlow()
+
+    private val _reanchorRequest = MutableStateFlow<ScrollReanchorRequest?>(null)
+    val reanchorRequest: StateFlow<ScrollReanchorRequest?> = _reanchorRequest.asStateFlow()
+
+    @Volatile
+    private var visibleUnreadIds: List<Long> = emptyList()
+    private val flushLock = Any()
+    private val inFlightFlush = HashSet<Long>()
+
     /**
      * «Показывать непрочитанные / все» (5.2): настройка задаёт фильтр по умолчанию и
      * переключает его при смене; ручной выбор «Звёзды» она не трогает.
@@ -128,15 +146,17 @@ class JournalState(
     init {
         scope.launch {
             settings.settings.map { it.showUnreadOnly }.distinctUntilChanged().collect { unreadOnly ->
-                _query.update { q ->
-                    when {
-                        q.filter == JournalFilter.STARRED -> q
-                        unreadOnly && q.filter != JournalFilter.UNREAD ->
-                            q.copy(filter = JournalFilter.UNREAD, limit = PAGE)
-                        !unreadOnly && q.filter == JournalFilter.UNREAD ->
-                            q.copy(filter = JournalFilter.ALL, limit = PAGE)
-                        else -> q
-                    }
+                val cur = _query.value
+                val nextFilter = when {
+                    cur.filter == JournalFilter.STARRED -> cur.filter
+                    unreadOnly && cur.filter != JournalFilter.UNREAD -> JournalFilter.UNREAD
+                    !unreadOnly && cur.filter == JournalFilter.UNREAD -> JournalFilter.ALL
+                    else -> cur.filter
+                }
+                if (nextFilter != cur.filter) {
+                    flushPendingScrollRead(preservePosition = false)
+                    _reanchorRequest.value = null
+                    _query.update { q -> q.copy(filter = nextFilter, limit = PAGE) }
                 }
             }
         }
@@ -165,16 +185,22 @@ class JournalState(
         .map { Unit }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Unit)
 
-    fun setFilter(filter: JournalFilter) = _query.update {
-        it.copy(filter = filter, limit = PAGE)
+    fun setFilter(filter: JournalFilter) {
+        flushPendingScrollRead(preservePosition = false)
+        _reanchorRequest.value = null
+        _query.update { it.copy(filter = filter, limit = PAGE) }
     }
 
-    fun selectFeed(feedId: Long?) = _query.update {
-        it.copy(feedId = feedId, folderId = null, limit = PAGE)
+    fun selectFeed(feedId: Long?) {
+        flushPendingScrollRead(preservePosition = false)
+        _reanchorRequest.value = null
+        _query.update { it.copy(feedId = feedId, folderId = null, limit = PAGE) }
     }
 
-    fun selectFolder(folderId: Long?) = _query.update {
-        it.copy(folderId = folderId, feedId = null, limit = PAGE)
+    fun selectFolder(folderId: Long?) {
+        flushPendingScrollRead(preservePosition = false)
+        _reanchorRequest.value = null
+        _query.update { it.copy(folderId = folderId, feedId = null, limit = PAGE) }
     }
 
     /**
@@ -258,7 +284,60 @@ class JournalState(
     }
 
     fun toggleRead(card: ArticleCard) {
-        scope.launch { repo.setRead(card.id, !card.isRead) }
+        val effectivelyRead = card.isRead || card.id in _pendingScrollRead.value
+        val targetRead = !effectivelyRead
+        if (!targetRead) {
+            _pendingScrollRead.update { it - card.id }
+        }
+        scope.launch { repo.setRead(card.id, targetRead) }
+    }
+
+    /** Запомнить видимые на экране непрочитанные ID (для сохранения позиции после сброса на ON_STOP). */
+    fun updateVisibleUnreadIds(ids: List<Long>) {
+        visibleUnreadIds = ids
+    }
+
+    /** Добавить прокрученные статьи в очередь отметки «прочитано» без скачков списка. */
+    fun markScrolledRead(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        _pendingScrollRead.update { it + ids }
+    }
+
+    /**
+     * Записать все накопленные при прокрутке отметки «прочитано» в БД одной пачкой.
+     * Вызывается при сворачивании приложения (ON_STOP), смене фильтра/канала, pull-to-refresh
+     * и по окончании прокрутки в режимах «Все» / «Звёзды».
+     */
+    fun flushPendingScrollRead(preservePosition: Boolean = false): Set<Long> {
+        val toFlush = synchronized(flushLock) {
+            val pending = _pendingScrollRead.value - inFlightFlush
+            if (pending.isEmpty()) return emptySet()
+            inFlightFlush.addAll(pending)
+            pending
+        }
+        val shouldReanchor = preservePosition && _query.value.filter == JournalFilter.UNREAD
+        val candidates = if (shouldReanchor) visibleUnreadIds.filter { it !in toFlush } else emptyList()
+        scope.launch {
+            try {
+                repo.markReadBatch(toFlush)
+            } finally {
+                synchronized(flushLock) {
+                    inFlightFlush.removeAll(toFlush)
+                }
+                _pendingScrollRead.update { it - toFlush }
+                if (shouldReanchor) {
+                    _reanchorRequest.value = ScrollReanchorRequest(
+                        flushedIds = toFlush,
+                        candidates = candidates,
+                    )
+                }
+            }
+        }
+        return toFlush
+    }
+
+    fun consumeReanchor(request: ScrollReanchorRequest) {
+        _reanchorRequest.update { if (it == request) null else it }
     }
 
     /** Пакетная отметка «прочитано» (для отметки при прокрутке). */
@@ -287,6 +366,8 @@ class JournalState(
     /** «Прочитать всё» в текущем фильтре (с учётом выбранной папки/канала). */
     fun markAllRead() {
         val q = _query.value
+        _pendingScrollRead.value = emptySet()
+        _reanchorRequest.value = null
         scope.launch {
             repo.markAllRead(
                 feedId = q.feedId,

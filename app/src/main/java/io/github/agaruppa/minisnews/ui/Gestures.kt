@@ -87,8 +87,29 @@ object SwipeValues {
 }
 
 object Gestures {
-    /** Порог свайпа, dp: короче — жест не считается (как в MyNews). */
+    /** Базовый порог свайпа, dp: короче — жест не считается. */
     const val THRESHOLD_DP = 72f
+
+    /** Порог горизонтального свайпа по экрану (лента / читалка), dp. */
+    const val HORIZONTAL_THRESHOLD_DP = 112f
+
+    /** Порог вертикального свайпа «от края» (у начала/конца списка или статьи), dp. */
+    const val EDGE_VERTICAL_THRESHOLD_DP = 128f
+
+    /** Порог свайпа строки списка (Карточки / Компактный), dp. */
+    const val ROW_SWIPE_THRESHOLD_DP = 104f
+
+    /** Минимальное преобладание горизонтали над суммарным вертикальным путём (~24°). */
+    const val HORIZONTAL_AXIS_RATIO = 2.2f
+
+    /** Минимальное преобладание вертикали над суммарным горизонтальным путём (~26°). */
+    const val VERTICAL_AXIS_RATIO = 2.0f
+
+    /** Минимальная монотонность движения по главной оси (|net| / totalAbs). */
+    const val MIN_MONOTONICITY = 0.8f
+
+    /** Максимальная длительность свайпа, мс: долгий тап с уходом пальца — не свайп. */
+    const val MAX_SWIPE_DURATION_MS = 700L
 
     fun resolve(
         vertical: Float,
@@ -104,6 +125,52 @@ object Gestures {
             SwipeGesture.Vertical(if (vertical < 0f) SwipeDirection.UP else SwipeDirection.DOWN)
         } else {
             SwipeGesture.Horizontal(if (horizontal < 0f) SwipeDirection.LEFT else SwipeDirection.RIGHT)
+        }
+    }
+
+    /**
+     * Строгий разбор свайпа с защитой от ложных срабатываний при обычной прокрутке:
+     * - проверяет порог по главной оси ([thresholdDp] * [density]);
+     * - сравнивает с суммарным путём по поперечной оси ([totalAbsVertical] / [totalAbsHorizontal]),
+     *   чтобы прокрутка вниз-вверх не обнуляла поперечное смещение;
+     * - требует явного преобладания главной оси (отсекает диагональную прокрутку пальцем);
+     * - требует монотонности движения (отсекает дрожание туда-сюда);
+     * - отсекает долгие нажатия длиннее [maxDurationMs] и жесты, во время которых список прокрутился.
+     */
+    fun resolveStrict(
+        vertical: Float,
+        horizontal: Float,
+        totalAbsVertical: Float,
+        totalAbsHorizontal: Float,
+        thresholdDp: Float,
+        density: Float = 1f,
+        horizontalAxisRatio: Float = HORIZONTAL_AXIS_RATIO,
+        verticalAxisRatio: Float = VERTICAL_AXIS_RATIO,
+        minMonotonicity: Float = MIN_MONOTONICITY,
+        durationMs: Long = 0L,
+        maxDurationMs: Long = MAX_SWIPE_DURATION_MS,
+        scrolled: Boolean = false,
+    ): SwipeGesture {
+        if (scrolled) return SwipeGesture.None
+        if (maxDurationMs > 0L && durationMs > maxDurationMs) return SwipeGesture.None
+        val threshold = thresholdDp * density
+        val v = kotlin.math.abs(vertical)
+        val h = kotlin.math.abs(horizontal)
+        if (v < threshold && h < threshold) return SwipeGesture.None
+        val isVertical = v >= threshold &&
+            v >= totalAbsHorizontal * verticalAxisRatio &&
+            totalAbsVertical > 0f &&
+            v >= totalAbsVertical * minMonotonicity
+        val isHorizontal = h >= threshold &&
+            h >= totalAbsVertical * horizontalAxisRatio &&
+            totalAbsHorizontal > 0f &&
+            h >= totalAbsHorizontal * minMonotonicity
+        return when {
+            isVertical && !isHorizontal ->
+                SwipeGesture.Vertical(if (vertical < 0f) SwipeDirection.UP else SwipeDirection.DOWN)
+            isHorizontal && !isVertical ->
+                SwipeGesture.Horizontal(if (horizontal < 0f) SwipeDirection.LEFT else SwipeDirection.RIGHT)
+            else -> SwipeGesture.None
         }
     }
 
