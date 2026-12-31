@@ -337,9 +337,10 @@ class ReaderState(
         scope.launch { repo.setStarred(articleId, now) }
     }
 
-    fun toggleRead() {
+    fun toggleRead(onChanged: (Boolean) -> Unit = {}) {
         val now = !_ui.value.isRead
         _ui.update { it.copy(isRead = now) }
+        onChanged(now)
         scope.launch { repo.setRead(articleId, now) }
     }
 }

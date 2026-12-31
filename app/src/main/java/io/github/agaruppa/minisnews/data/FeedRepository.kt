@@ -225,6 +225,8 @@ class FeedRepository(private val db: AppDatabase) {
 
     /**
      * Журнал статей: лёгкая проекция, фильтры и жёсткий LIMIT (подгрузка старых — ростом limit).
+     * [retainedIds] удерживает на месте статьи, отмеченные прочитанными в текущей сессии
+     * фильтра «Непрочитанные», чтобы они не исчезали и не сдвигали список после открытия/скролла.
      */
     fun journal(
         unreadOnly: Boolean,
@@ -235,8 +237,25 @@ class FeedRepository(private val db: AppDatabase) {
         ignoreQuota: Boolean = false,
         /** Сортировка списка (5.2): newest — новые сверху, oldest — старые сверху, feed — по каналу. */
         sort: String = SORT_NEWEST,
-    ): Flow<List<ArticleCard>> =
-        articleDao.observeJournal(unreadOnly, starredOnly, feedId, folderId, limit, ignoreQuota, sort)
+        retainedIds: Collection<Long> = emptyList(),
+    ): Flow<List<ArticleCard>> {
+        val safeRetained = if (unreadOnly && retainedIds.isNotEmpty()) {
+            retainedIds.distinct().takeLast(MAX_RETAINED_BIND)
+        } else {
+            emptyList()
+        }
+        return articleDao.observeJournal(
+            unreadOnly = unreadOnly,
+            starredOnly = starredOnly,
+            feedId = feedId,
+            folderId = folderId,
+            limit = limit,
+            ignoreQuota = ignoreQuota,
+            sort = sort,
+            hasRetained = safeRetained.isNotEmpty(),
+            retainedIds = safeRetained.ifEmpty { listOf(-1L) },
+        )
+    }
 
     /** Сколько статей каждого канала приходится на день [day] (счётчик квоты в подписках). */
     fun dayCounts(day: Int): Flow<List<FeedDayCount>> = articleDao.observeDayCounts(day)
@@ -266,6 +285,33 @@ class FeedRepository(private val db: AppDatabase) {
 
     suspend fun markAllRead(feedId: Long? = null, folderId: Long? = null, starredOnly: Boolean = false): Int =
         articleDao.markAllRead(System.currentTimeMillis(), feedId, folderId, starredOnly)
+
+    /**
+     * «Прочитать всё» с возвратом ID реально отмеченных статей одной транзакцией —
+     * чтобы снэкбар мог точно отменить действие («Отменить»), не затрагивая уже прочитанные ранее.
+     */
+    suspend fun markAllReadReturningIds(
+        feedId: Long? = null,
+        folderId: Long? = null,
+        starredOnly: Boolean = false,
+    ): List<Long> {
+        var ids: List<Long> = emptyList()
+        db.withTransaction {
+            ids = articleDao.unreadIdsForScope(feedId, folderId, starredOnly)
+            if (ids.isNotEmpty()) {
+                articleDao.markAllRead(System.currentTimeMillis(), feedId, folderId, starredOnly)
+            }
+        }
+        return ids
+    }
+
+    /** Пакетный возврат статей в «непрочитанные» (отмена «Прочитать всё»). */
+    suspend fun markUnreadBatch(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        for (chunk in ids.distinct().chunked(SQLITE_BIND_CHUNK)) {
+            articleDao.markUnreadByIds(chunk)
+        }
+    }
 
     /**
      * Соседи статьи в журнале для свайпа «предыдущая / следующая статья» (этап 6a).
@@ -535,6 +581,9 @@ class FeedRepository(private val db: AppDatabase) {
 
         /** Размер батча для SQLite `IN (:ids)` (безопасно ниже лимита 999 на Android 11 / API 30). */
         const val SQLITE_BIND_CHUNK = 500
+
+        /** Верхний предел удержанных в сессии «Непрочитанные» ID (с запасом под лимит SQLite 999). */
+        const val MAX_RETAINED_BIND = 900
 
         /** Короткий хеш текста статьи: по нему видно, что тело уже обновлялось (content_hash). */
         fun sha256(text: String): String {

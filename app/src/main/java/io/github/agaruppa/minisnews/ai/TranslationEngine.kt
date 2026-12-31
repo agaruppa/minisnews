@@ -401,99 +401,226 @@ class TranslationEngine(
     }
 
     /**
-     * Быстрый пакетный перевод заголовков видимых статей в ленте (до [TITLE_BATCH_SIZE] штук
-     * за один запрос к модели). Не дублирует запросы и уважает дневной лимит.
+     * Быстрый пакетный перевод заголовков видимых статей в ленте (до [UI_TITLE_BATCHES] пачек
+     * по [TITLE_BATCH_SIZE] штук). Не дублирует запросы и уважает дневной лимит.
      */
     fun translateTitles(candidates: List<Pair<Long, String>>) {
         if (candidates.isEmpty()) return
         scope.launch {
-            val s = target.settings()
-            if (!s.translateTitles || s.translateWhen == TranslateWhen.NEVER.id) return@launch
-            val cfg = configOf(s)
-            if (!cfg.configured) return@launch
-            val lang = TranslateLangs.resolve(s.translateLang)
-
-            val toTranslate = titlesMutex.withLock {
-                val selected = ArrayList<Pair<Long, String>>(TITLE_BATCH_SIZE)
-                for ((id, rawTitle) in candidates) {
-                    if (selected.size >= TITLE_BATCH_SIZE) break
-                    val title = rawTitle.trim()
-                    if (title.isEmpty()) continue
-                    val key = "$id:$lang"
-                    if (key in attemptedTitles) continue
-                    if (s.translateScope == TranslateScopeKind.FOREIGN.id) {
-                        val guess = TranslateLangs.detect(title, minLetters = 6)
-                        if (guess != null && guess == lang) {
-                            attemptedTitles.add(key)
-                            continue
-                        }
-                    }
-                    attemptedTitles.add(key)
-                    selected.add(id to title)
-                }
-                selected
-            }
-            if (toTranslate.isEmpty()) return@launch
-
-            val (json, chars) = AiContract.buildTitlesBatch(toTranslate)
-            if (chars <= 0) return@launch
-            val day = dayKey()
-            val used = target.usage(day)
-            if (!TranslationQuota.allows(used, chars, s.translateLimitChars)) return@launch
-
-            val system = AiContract.titlesSystemPrompt(TranslateLangs.promptName(lang))
-            val res = client.chat(cfg, system, json)
-            if (res is AiResult.Ok) {
-                val translated = AiContract.parseTitlesBatch(res.value)
-                if (translated.isNotEmpty()) {
-                    target.saveTitleTranslations(translated, lang)
-                    target.addUsage(chars, 1, day)
-                }
-            } else {
-                // Временная сетевая ошибка — разрешим повторить позже.
-                titlesMutex.withLock {
-                    for ((id, _) in toTranslate) attemptedTitles.remove("$id:$lang")
-                }
-            }
+            translateTitlesNow(candidates, maxBatches = UI_TITLE_BATCHES)
         }
     }
 
     /**
-     * Фоновый проход после обновления лент:
+     * Suspend-вариант пакетного перевода переданных заголовков:
+     * заголовки, уже написанные на целевом языке (при режиме «только на другом языке»),
+     * сразу фиксируются в БД без обращения к сети, чтобы не мешать последующим фоновым проходам.
+     *
+     * @return количество переведённых через ИИ заголовков.
+     */
+    suspend fun translateTitlesNow(
+        candidates: List<Pair<Long, String>>,
+        maxBatches: Int = UI_TITLE_BATCHES,
+    ): Int {
+        if (candidates.isEmpty() || maxBatches <= 0) return 0
+        val s = target.settings()
+        if (!s.translateTitles || s.translateWhen == TranslateWhen.NEVER.id) return 0
+        val cfg = configOf(s)
+        if (!cfg.configured) return 0
+        val lang = TranslateLangs.resolve(s.translateLang)
+        return translateTitlesStep(candidates, cfg, lang, s, maxBatches).translated
+    }
+
+    private data class TitleStepOutcome(
+        val nativeMarked: Int,
+        val batchesAttempted: Int,
+        val translated: Int,
+        val quotaBlocked: Boolean,
+    )
+
+    private suspend fun translateTitlesStep(
+        candidates: List<Pair<Long, String>>,
+        cfg: AiConfig,
+        lang: String,
+        s: TranslationSettings,
+        maxBatches: Int,
+    ): TitleStepOutcome {
+        val maxForeign = maxBatches * TITLE_BATCH_SIZE
+        val nativeAlready = LinkedHashMap<Long, String>()
+        val toTranslate = titlesMutex.withLock {
+            val selected = ArrayList<Pair<Long, String>>(minOf(candidates.size, maxForeign))
+            for ((id, rawTitle) in candidates) {
+                val title = rawTitle.trim()
+                if (title.isEmpty()) continue
+                val key = "$id:$lang"
+                if (key in attemptedTitles) continue
+                if (s.translateScope == TranslateScopeKind.FOREIGN.id) {
+                    val guess = TranslateLangs.detect(title, minLetters = 6)
+                    if (guess != null && guess == lang) {
+                        attemptedTitles.add(key)
+                        nativeAlready[id] = title
+                        continue
+                    }
+                }
+                if (selected.size >= maxForeign) continue
+                attemptedTitles.add(key)
+                selected.add(id to title)
+            }
+            selected
+        }
+
+        // Заголовки уже на целевом языке сохраняем в БД сразу без сети и списания квоты,
+        // иначе они навсегда занимают верх выборки untranslatedTitles и не дают переводить
+        // иностранные статьи ниже в фоне.
+        if (nativeAlready.isNotEmpty()) {
+            target.saveTitleTranslations(nativeAlready, lang)
+        }
+        if (toTranslate.isEmpty()) {
+            return TitleStepOutcome(
+                nativeMarked = nativeAlready.size,
+                batchesAttempted = 0,
+                translated = 0,
+                quotaBlocked = false,
+            )
+        }
+
+        val chunks = toTranslate.chunked(TITLE_BATCH_SIZE)
+        val batchGate = Semaphore(TITLE_PARALLEL_BATCHES)
+        val results = coroutineScope {
+            chunks.map { chunk ->
+                async {
+                    batchGate.withPermit {
+                        translateTitleChunk(chunk, cfg, lang, s.translateLimitChars)
+                    }
+                }
+            }.awaitAll()
+        }
+        var translated = 0
+        var quotaBlocked = false
+        for (r in results) {
+            if (r < 0) quotaBlocked = true else translated += r
+        }
+        return TitleStepOutcome(
+            nativeMarked = nativeAlready.size,
+            batchesAttempted = chunks.size,
+            translated = translated,
+            quotaBlocked = quotaBlocked,
+        )
+    }
+
+    /**
+     * Переводит одну пачку заголовков (до [TITLE_BATCH_SIZE]).
+     * Возвращает число сохранённых переводов, либо `-1`, если сработал дневной лимит.
+     */
+    private suspend fun translateTitleChunk(
+        chunk: List<Pair<Long, String>>,
+        cfg: AiConfig,
+        lang: String,
+        limitChars: Int,
+    ): Int {
+        val (json, chars) = AiContract.buildTitlesBatch(chunk)
+        if (chars <= 0) return 0
+        val day = dayKey()
+        val used = target.usage(day)
+        if (!TranslationQuota.allows(used, chars, limitChars)) {
+            titlesMutex.withLock {
+                for ((id, _) in chunk) attemptedTitles.remove("$id:$lang")
+            }
+            return -1
+        }
+
+        val system = AiContract.titlesSystemPrompt(TranslateLangs.promptName(lang))
+        val res = client.chat(cfg, system, json)
+        return if (res is AiResult.Ok) {
+            val translated = AiContract.parseTitlesBatch(res.value)
+            if (translated.isNotEmpty()) {
+                target.saveTitleTranslations(translated, lang)
+                target.addUsage(chars, 1, day)
+                translated.size
+            } else {
+                0
+            }
+        } else {
+            // Временная сетевая ошибка — разрешим повторить позже.
+            titlesMutex.withLock {
+                for ((id, _) in chunk) attemptedTitles.remove("$id:$lang")
+            }
+            0
+        }
+    }
+
+    /**
+     * Фоновый перевод свежих непереведённых заголовков в БД (несколько пачек с пропуском
+     * уже локализованных заголовков). Дожидается завершения, чтобы WorkManager не обрывал запросы.
+     */
+    suspend fun translatePendingTitlesSuspend(
+        maxBatches: Int = BACKGROUND_TITLE_BATCHES,
+        scanLimit: Int = BACKGROUND_TITLE_SCAN,
+    ): Int {
+        if (maxBatches <= 0 || scanLimit <= 0) return 0
+        val s = target.settings()
+        if (!s.translateTitles || s.translateWhen == TranslateWhen.NEVER.id) return 0
+        val cfg = configOf(s)
+        if (!cfg.configured) return 0
+        val lang = TranslateLangs.resolve(s.translateLang)
+
+        var totalTranslated = 0
+        var remainingBatches = maxBatches
+        for (round in 0 until MAX_TITLE_SCAN_ROUNDS) {
+            if (remainingBatches <= 0) break
+            val fresh = target.untranslatedTitles(lang, scanLimit)
+            if (fresh.isEmpty()) break
+            val candidates = fresh.mapNotNull { a -> a.title?.let { a.id to it } }
+            val step = translateTitlesStep(candidates, cfg, lang, s, remainingBatches)
+            totalTranslated += step.translated
+            remainingBatches -= step.batchesAttempted
+            if (step.quotaBlocked) break
+            // Если выборка меньше окна сканирования — свежих непереведённых больше нет.
+            if (fresh.size < scanLimit) break
+            // Если за раунд ничего не изменилось в БД — выходим, чтобы не крутиться по кругу.
+            if (step.nativeMarked == 0 && step.translated == 0) break
+        }
+        return totalTranslated
+    }
+
+    /**
+     * Фоновый проход после обновления лент (suspend — дожидается завершения, используется
+     * фоновым воркером обновления):
      * 1) если включены «Переведённые заголовки в списке» — пакетно переводит свежие заголовки;
      * 2) если включён режим «В фоне после обновления» — параллельно переводит свежие статьи.
      */
+    suspend fun afterRefreshSuspend() {
+        val s = target.settings()
+        if (s.translateWhen == TranslateWhen.NEVER.id) return
+        if (s.translateTitles) {
+            translatePendingTitlesSuspend()
+        }
+        if (s.translateWhen != TranslateWhen.BACKGROUND.id) return
+        val pending = target.untranslated(BACKGROUND_BATCH)
+        if (pending.isEmpty()) return
+        val outcomes = coroutineScope {
+            pending.map { article -> async { translate(article.id) } }.awaitAll()
+        }
+        var ok = 0
+        var failed = 0
+        var chars = 0
+        for (outcome in outcomes) {
+            when (outcome) {
+                is TranslateOutcome.Done -> {
+                    ok++
+                    chars += outcome.chars
+                }
+                is TranslateOutcome.Failed -> failed++
+                is TranslateOutcome.Skipped -> Unit
+            }
+        }
+        if (ok > 0 || failed > 0) writeReport(ok, failed, chars, null, background = true)
+    }
+
+    /** Асинхронный запуск фонового прохода после обновления (для ручного обновления из UI). */
     fun afterRefresh() {
         scope.launch {
-            val s = target.settings()
-            if (s.translateWhen == TranslateWhen.NEVER.id) return@launch
-            val lang = TranslateLangs.resolve(s.translateLang)
-            if (s.translateTitles) {
-                val fresh = target.untranslatedTitles(lang, TITLE_BATCH_SIZE)
-                if (fresh.isNotEmpty()) {
-                    translateTitles(fresh.mapNotNull { a -> a.title?.let { a.id to it } })
-                }
-            }
-            if (s.translateWhen != TranslateWhen.BACKGROUND.id) return@launch
-            val pending = target.untranslated(BACKGROUND_BATCH)
-            if (pending.isEmpty()) return@launch
-            val outcomes = coroutineScope {
-                pending.map { article -> async { translate(article.id) } }.awaitAll()
-            }
-            var ok = 0
-            var failed = 0
-            var chars = 0
-            for (outcome in outcomes) {
-                when (outcome) {
-                    is TranslateOutcome.Done -> {
-                        ok++
-                        chars += outcome.chars
-                    }
-                    is TranslateOutcome.Failed -> failed++
-                    is TranslateOutcome.Skipped -> Unit
-                }
-            }
-            if (ok > 0 || failed > 0) writeReport(ok, failed, chars, null, background = true)
+            afterRefreshSuspend()
         }
     }
 
@@ -527,6 +654,21 @@ class TranslationEngine(
 
         /** Сколько заголовков переводим за один пакетный запрос. */
         const val TITLE_BATCH_SIZE = 15
+
+        /** Сколько пачек заголовков переводить за один проход прокрутки в UI. */
+        const val UI_TITLE_BATCHES = 2
+
+        /** Сколько пачек заголовков переводить в фоне после обновления лент (до 90 заголовков). */
+        const val BACKGROUND_TITLE_BATCHES = 6
+
+        /** Размер окна сканирования свежих непереведённых заголовков в БД за один раунд. */
+        const val BACKGROUND_TITLE_SCAN = 180
+
+        /** Параллельных запросов пачек заголовков одновременно. */
+        const val TITLE_PARALLEL_BATCHES = 2
+
+        /** Максимум раундов сканирования БД для обхода статей уже на родном языке. */
+        private const val MAX_TITLE_SCAN_ROUNDS = 5
 
         /** Сколько статей берёт фоновый проход за один раз. */
         const val BACKGROUND_BATCH = 5

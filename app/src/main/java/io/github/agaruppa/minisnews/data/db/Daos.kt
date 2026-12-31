@@ -178,7 +178,7 @@ interface ArticleDao {
                a.image_url AS imageUrl, a.translated_title AS translatedTitle,
                a.translated_lang AS translatedLang
         FROM articles a JOIN feeds f ON f.id = a.feed_id
-        WHERE (:unreadOnly = 0 OR a.is_read = 0)
+        WHERE (:unreadOnly = 0 OR a.is_read = 0 OR (:hasRetained = 1 AND a.id IN (:retainedIds)))
           AND (:starredOnly = 0 OR a.is_starred = 1)
           AND (:feedId IS NULL OR a.feed_id = :feedId)
           AND (:folderId IS NULL OR f.folder_id = :folderId)
@@ -213,6 +213,8 @@ interface ArticleDao {
         limit: Int,
         ignoreQuota: Boolean,
         sort: String,
+        hasRetained: Boolean,
+        retainedIds: List<Long>,
     ): Flow<List<ArticleCard>>
 
     /** Сколько статей канала приходится на день (для счётчика квоты в подписках). */
@@ -229,6 +231,22 @@ interface ArticleDao {
     /** Пакетная отметка «прочитано» (для отметки при прокрутке). */
     @Query("UPDATE articles SET is_read = 1, read_at = :at WHERE id IN (:ids) AND is_read = 0")
     suspend fun markReadByIds(ids: List<Long>, at: Long): Int
+
+    /** Пакетный возврат в «непрочитанные» (отмена «Прочитать всё»). */
+    @Query("UPDATE articles SET is_read = 0, read_at = NULL WHERE id IN (:ids)")
+    suspend fun markUnreadByIds(ids: List<Long>): Int
+
+    /** Список непрочитанных ID в текущем фильтре (для Undo перед «Прочитать всё»). */
+    @Query(
+        """
+        SELECT id FROM articles
+        WHERE is_read = 0
+          AND (:feedId IS NULL OR feed_id = :feedId)
+          AND (:folderId IS NULL OR feed_id IN (SELECT id FROM feeds WHERE folder_id = :folderId))
+          AND (:starredOnly = 0 OR is_starred = 1)
+        """
+    )
+    suspend fun unreadIdsForScope(feedId: Long?, folderId: Long?, starredOnly: Boolean): List<Long>
 
     /** «Прочитать всё» в текущем фильтре. */
     @Query(

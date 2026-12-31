@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -132,14 +133,14 @@ internal fun ArticleUnreadDot() {
     ) {}
 }
 
-/** Заголовок карточки: непрочитанный — SemiBold, прочитанный — Normal. */
+/** Заголовок карточки: непрочитанный — SemiBold + onSurface, прочитанный — Normal + onSurfaceVariant. */
 @Composable
 internal fun ArticleTitle(text: String, style: TextStyle, unread: Boolean, maxLines: Int) {
     Text(
         text = text,
         style = style,
         fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
@@ -203,7 +204,7 @@ internal fun HeroMagazineCard(
     val cardShape = RoundedCornerShape(Dimensions.cardCorner(cornerRadiusDp))
     Surface(
         shape = cardShape,
-        color = scheme.surfaceContainerHigh,
+        color = if (unread) scheme.surfaceContainerHigh else scheme.surfaceContainerLow,
         border = if (!hasPhoto) BorderStroke(Dimensions.Divider, scheme.outlineVariant.copy(alpha = 0.35f)) else null,
         modifier = modifier
             .fillMaxWidth()
@@ -224,10 +225,10 @@ internal fun HeroMagazineCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.32f to Color.Black.copy(alpha = 0.18f),
-                                0.68f to Color.Black.copy(alpha = 0.72f),
-                                1f to Color.Black.copy(alpha = 0.90f),
+                                0f to if (unread) Color.Transparent else Color.Black.copy(alpha = 0.28f),
+                                0.32f to Color.Black.copy(alpha = if (unread) 0.18f else 0.44f),
+                                0.68f to Color.Black.copy(alpha = if (unread) 0.72f else 0.80f),
+                                1f to Color.Black.copy(alpha = 0.92f),
                             )
                         ),
                 )
@@ -237,7 +238,7 @@ internal fun HeroMagazineCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to scheme.surfaceContainerHigh,
+                                0f to if (unread) scheme.surfaceContainerHigh else scheme.surfaceContainerLow,
                                 1f to scheme.surfaceContainerLow,
                             )
                         ),
@@ -269,9 +270,18 @@ internal fun HeroMagazineCard(
                     .fillMaxWidth()
                     .padding(Dimensions.Screen),
             ) {
-                val metaColor = if (hasPhoto) Color.White.copy(alpha = 0.84f) else scheme.onSurfaceVariant
+                val metaColor = when {
+                    hasPhoto && unread -> Color.White.copy(alpha = 0.86f)
+                    hasPhoto -> Color.White.copy(alpha = 0.56f)
+                    else -> scheme.onSurfaceVariant
+                }
                 val dotColor = if (hasPhoto) Color.White else scheme.onSurface
-                val titleColor = if (hasPhoto) Color.White else scheme.onSurface
+                val titleColor = when {
+                    hasPhoto && unread -> Color.White
+                    hasPhoto -> Color.White.copy(alpha = 0.65f)
+                    unread -> scheme.onSurface
+                    else -> scheme.onSurfaceVariant
+                }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -356,7 +366,8 @@ internal fun GridMagazineTile(
                 .fillMaxWidth()
                 .aspectRatio(1.02f)
                 .clip(tileShape)
-                .background(scheme.surfaceContainerHigh),
+                .background(if (unread) scheme.surfaceContainerHigh else scheme.surfaceContainerLow)
+                .alpha(if (unread) 1f else 0.68f),
         ) {
             if (hasPhoto) {
                 AsyncImage(

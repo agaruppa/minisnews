@@ -45,8 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
@@ -112,12 +110,6 @@ fun AppNav(app: App) {
     val journalListState: LazyListState = rememberLazyListState()
     val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
 
-    // При сворачивании или закрытии приложения сбрасываем отложенные отметки «прочитано»
-    // при прокрутке в SQLite, чтобы старые новости не возвращались при следующем запуске.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        journalState.flushPendingScrollRead(preservePosition = true)
-    }
-
     // Общий снэкбар поверх любого экрана: сообщения о импорте OPML из внешнего приложения
     // (файл из файлового менеджера, «Поделиться») приходят, когда экран подписок закрыт.
     val snackbar = remember { SnackbarHostState() }
@@ -175,7 +167,10 @@ fun AppNav(app: App) {
                             app = app,
                             state = journalState,
                             listState = journalListState,
-                            onOpenArticle = { push(Screen.Reader(it)) },
+                            onOpenArticle = { id ->
+                                journalState.onArticleOpened(id)
+                                push(Screen.Reader(id))
+                            },
                             onOpenSearch = { push(Screen.Search) },
                             onOpenSubscriptions = { push(Screen.Subscriptions) },
                             onOpenSettings = { push(Screen.Settings) },
@@ -185,7 +180,14 @@ fun AppNav(app: App) {
                             app = app,
                             articleId = screen.articleId,
                             onBack = pop,
-                            onOpenArticle = { id -> stack = stack.dropLast(1) + Screen.Reader(id) },
+                            onOpenArticle = { id ->
+                                journalState.onArticleOpened(id)
+                                stack = stack.dropLast(1) + Screen.Reader(id)
+                            },
+                            onReadChanged = { id, read ->
+                                if (read) journalState.onArticleOpened(id)
+                                else journalState.onMarkedUnread(id)
+                            },
                         )
 
                         Screen.Search -> SearchScreen(

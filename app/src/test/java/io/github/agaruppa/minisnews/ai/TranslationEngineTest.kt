@@ -49,6 +49,7 @@ class TranslationEngineTest {
 
     private val hits = AtomicInteger(0)
     private val answers = ArrayDeque<String>()
+    private var dynamicAnswer: ((String) -> String?)? = null
     private var httpStatus = 200
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -78,8 +79,10 @@ class TranslationEngineTest {
 
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex: HttpExchange ->
+            val requestBody = ex.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() }
             hits.incrementAndGet()
-            val answer = if (answers.isEmpty()) goodAnswer else answers.removeFirst()
+            val answer = dynamicAnswer?.invoke(requestBody)
+                ?: if (answers.isEmpty()) goodAnswer else answers.removeFirst()
             val payload = if (httpStatus == 200) {
                 JSONObject().put(
                     "choices",
@@ -317,6 +320,86 @@ class TranslationEngineTest {
         val r = engine.translate(emptyArticleId) as TranslateOutcome.Failed
         assertTrue("сообщение про отсутствие текста: ${r.message}", r.message.contains("нет текста"))
         assertEquals("в сеть не ходили", 0, hits.get())
+    }
+
+    @Test
+    fun afterRefreshSuspendTranslatesForeignTitlesPastNativeLanguageArticles() = runBlocking {
+        // Имитируем реальную ленту: сверху 20 свежих статей на русском, под ними 20 статей на английском.
+        // Старый баг: русские статьи занимали все 15 слотов untranslatedTitles и иностранные не переводились.
+        val ruFeed = repo.addFeed("https://example.org/ru-rss", "Русский канал")
+        val enFeed = repo.addFeed("https://example.org/en-rss", "English feed")
+        val ruItems = (1..20).map { i ->
+            ParsedItem(
+                guid = "ru-$i",
+                title = "Новость номер $i на русском языке про технологии",
+                url = "https://example.org/ru/$i",
+                author = null,
+                publishedAt = 1_900_000_000_000L + i * 1000L,
+                summary = null,
+                contentHtml = null,
+                imageUrl = null,
+            )
+        }
+        val enItems = (1..20).map { i ->
+            ParsedItem(
+                guid = "en-$i",
+                title = "Breaking technology announcement number $i in English",
+                url = "https://example.org/en/$i",
+                author = null,
+                publishedAt = 1_800_000_000_000L + i * 1000L,
+                summary = null,
+                contentHtml = null,
+                imageUrl = null,
+            )
+        }
+        repo.saveParsedFeed(ruFeed, ParsedFeed(FeedFormat.RSS2, "Русский канал", null, ruItems), null, null, 1_900_000_050_000L)
+        repo.saveParsedFeed(enFeed, ParsedFeed(FeedFormat.RSS2, "English feed", null, enItems), null, null, 1_800_000_050_000L)
+
+        settings.setTranslateTitles(true)
+        settings.setTranslateWhen(TranslateWhen.ON_OPEN.id)
+        settings.setTranslateScope(TranslateScopeKind.FOREIGN.id)
+        settings.setTranslateLang("ru")
+
+        // Сервер отвечает переводом для всех id из user-сообщения пакетного перевода заголовков.
+        dynamicAnswer = { reqBody ->
+            val root = JSONObject(reqBody)
+            val messages = root.getJSONArray("messages")
+            val userContent = messages.getJSONObject(messages.length() - 1).getString("content")
+            val inputMap = JSONObject(userContent)
+            val out = JSONObject()
+            val keys = inputMap.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out.put(k, "Перевод: ${inputMap.getString(k)}")
+            }
+            out.toString()
+        }
+
+        // Вызов suspend-метода (как в RefreshWorker.doWork) должен дождаться перевода всех пачек.
+        engine.afterRefreshSuspend()
+
+        val ruCards = repo.journal(false, false, ruFeed, null, 50).first()
+        val enCards = repo.journal(false, false, enFeed, null, 50).first()
+        assertEquals(20, ruCards.size)
+        assertEquals(20, enCards.size)
+
+        // Русские заголовки зафиксированы в БД на целевом языке без перевода моделью.
+        for (card in ruCards) {
+            assertEquals("ru", card.translatedLang)
+            assertEquals(card.title, card.translatedTitle)
+        }
+        // Все 20 английских заголовков переведены в фоне за один проход (2 пачки + 3 фикстуры = 2 пачки).
+        for (card in enCards) {
+            assertEquals("ru", card.translatedLang)
+            assertTrue("заголовок должен быть переведён: ${card.translatedTitle}", card.translatedTitle?.startsWith("Перевод: ") == true)
+        }
+        val hitsAfterFirst = hits.get()
+        assertEquals("20 английских + 3 фикстуры = ровно 2 пакетных запроса (русские не ходили в сеть)", 2, hitsAfterFirst)
+
+        // Повторный запуск новым экземпляром движка (как при следующем запуске WorkManager) не тратит сеть.
+        val freshEngine = TranslationEngine(DataTranslationTarget(repo, settings), client, scope)
+        freshEngine.afterRefreshSuspend()
+        assertEquals("повторный проход не ходит в сеть", hitsAfterFirst, hits.get())
     }
 
     private fun todayKey(): Int {

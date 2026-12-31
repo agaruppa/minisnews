@@ -66,6 +66,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -104,9 +105,7 @@ private data class ScrollFrame(
     val rows: List<ScrollReadTracker.RowSnapshot>,
     val firstVisibleIndex: Int,
     val isScrolling: Boolean,
-    val visibleIndices: List<Int>,
     val markReadOnScroll: Boolean,
-    val filter: JournalFilter,
 )
 
 /** Строка классического списка (раскладки «Карточки» и «Компактный»). */
@@ -170,8 +169,8 @@ fun JournalScreen(
     val titlesOn by state.translateTitles.collectAsStateWithLifecycle()
     val targetLang by state.translateLang.collectAsStateWithLifecycle()
     val ui by state.uiSettings.collectAsStateWithLifecycle()
-    val pendingScrollRead by state.pendingScrollRead.collectAsStateWithLifecycle()
-    val reanchorRequest by state.reanchorRequest.collectAsStateWithLifecycle()
+    val manuallyUnreadIds by state.manuallyUnreadIds.collectAsStateWithLifecycle()
+    val retainedReadIds by state.retainedReadIds.collectAsStateWithLifecycle()
     state.selectionGuard.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -222,7 +221,7 @@ fun JournalScreen(
                 } else {
                     firstIdx.coerceAtLeast(0)
                 }
-                val slice = list.drop(approxStart).take(24)
+                val slice = list.drop(approxStart).take(48)
                 state.translateVisibleTitles(slice, targetLang)
             }
     }
@@ -266,6 +265,26 @@ fun JournalScreen(
         }
     }
 
+    fun triggerMarkAllRead() {
+        val hadRetained = retainedReadIds.isNotEmpty()
+        state.markAllRead { markedIds ->
+            coroutines.launch {
+                if (markedIds.isEmpty()) {
+                    snackbar.showSnackbar(if (hadRetained) "Прочитанные скрыты" else "Нет непрочитанных статей")
+                } else {
+                    val res = snackbar.showSnackbar(
+                        message = "Отмечено прочитанным: ${markedIds.size}",
+                        actionLabel = "Отменить",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        state.undoMarkAllRead(markedIds)
+                    }
+                }
+            }
+        }
+    }
+
     fun onListBottomSwipe() {
         when (Gestures.listBottomAction(ui.listSwipeBottom)) {
             ListBottomAction.DISABLED -> Unit
@@ -273,10 +292,7 @@ fun JournalScreen(
                 if (!state.selectNextFeed()) {
                     coroutines.launch { snackbar.showSnackbar("Каналов нет") }
                 }
-            ListBottomAction.MARK_ALL_READ -> {
-                state.markAllRead()
-                coroutines.launch { snackbar.showSnackbar("Отмечено прочитанным") }
-            }
+            ListBottomAction.MARK_ALL_READ -> triggerMarkAllRead()
         }
     }
 
@@ -305,10 +321,7 @@ fun JournalScreen(
                 state.cycleFilter(forward = false)
                 coroutines.launch { listState.scrollToItem(0) }
             }
-            JournalHorizontalAction.MARK_ALL_READ -> {
-                state.markAllRead()
-                coroutines.launch { snackbar.showSnackbar("Отмечено прочитанным") }
-            }
+            JournalHorizontalAction.MARK_ALL_READ -> triggerMarkAllRead()
             JournalHorizontalAction.OPEN_SEARCH -> onOpenSearch()
             JournalHorizontalAction.OPEN_SUBSCRIPTIONS -> onOpenSubscriptions()
         }
@@ -406,20 +419,20 @@ fun JournalScreen(
     }
 
     // Отмечать прочитанным при прокрутке:
-    // Снимок строк для трекера + отслеживание видимых непрочитанных ID.
+    // статьи, вручную возвращённые пользователем в «непрочитанные», трекер не трогает.
     val rowSnapshots: List<ScrollReadTracker.RowSnapshot> = remember(
         magazineRows,
         classicRows,
         isMagazine,
-        pendingScrollRead,
+        manuallyUnreadIds,
     ) {
         if (isMagazine) {
             magazineRows.map { r ->
                 val unread = when (r) {
-                    is MagazineRow.Hero -> if (!r.card.isRead && r.card.id !in pendingScrollRead) listOf(r.card.id) else emptyList()
+                    is MagazineRow.Hero -> if (!r.card.isRead && r.card.id !in manuallyUnreadIds) listOf(r.card.id) else emptyList()
                     is MagazineRow.Pair -> buildList(2) {
-                        if (!r.left.isRead && r.left.id !in pendingScrollRead) add(r.left.id)
-                        r.right?.let { if (!it.isRead && it.id !in pendingScrollRead) add(it.id) }
+                        if (!r.left.isRead && r.left.id !in manuallyUnreadIds) add(r.left.id)
+                        r.right?.let { if (!it.isRead && it.id !in manuallyUnreadIds) add(it.id) }
                     }
                     is MagazineRow.FeedHeader -> emptyList()
                 }
@@ -427,7 +440,7 @@ fun JournalScreen(
             }
         } else {
             classicRows.map { r ->
-                val unread = if (r is JournalRow.Card && !r.card.isRead && r.card.id !in pendingScrollRead) {
+                val unread = if (r is JournalRow.Card && !r.card.isRead && r.card.id !in manuallyUnreadIds) {
                     listOf(r.card.id)
                 } else {
                     emptyList()
@@ -439,17 +452,10 @@ fun JournalScreen(
 
     val currentRowSnapshots by rememberUpdatedState(rowSnapshots)
     val currentMarkReadOnScroll by rememberUpdatedState(ui.markReadOnScroll)
-    val currentFilter by rememberUpdatedState(query.filter)
     val scrollScopeKey = remember(query.filter, query.feedId, query.folderId, isMagazine) {
         listOf(query.filter, query.feedId, query.folderId, isMagazine)
     }
     val currentScrollScopeKey by rememberUpdatedState(scrollScopeKey)
-
-    LaunchedEffect(ui.markReadOnScroll) {
-        if (!ui.markReadOnScroll) {
-            state.flushPendingScrollRead(preservePosition = false)
-        }
-    }
 
     LaunchedEffect(listState) {
         val tracker = ScrollReadTracker()
@@ -459,17 +465,9 @@ fun JournalScreen(
                 rows = currentRowSnapshots,
                 firstVisibleIndex = listState.firstVisibleItemIndex,
                 isScrolling = listState.isScrollInProgress,
-                visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index },
                 markReadOnScroll = currentMarkReadOnScroll,
-                filter = currentFilter,
             )
         }.collect { frame ->
-            val visibleUnread = ArrayList<Long>()
-            for (idx in frame.visibleIndices) {
-                frame.rows.getOrNull(idx)?.unreadArticleIds?.let { visibleUnread.addAll(it) }
-            }
-            state.updateVisibleUnreadIds(visibleUnread)
-
             if (!frame.markReadOnScroll) {
                 tracker.reset()
                 return@collect
@@ -483,42 +481,8 @@ fun JournalScreen(
             if (passed.isNotEmpty()) {
                 state.markScrolledRead(passed)
             }
-            // В режимах «Все» и «Звёзды» записываем пачку в БД сразу по остановке прокрутки
-            // (без микрофризов Room во время самого скролла). В «Непрочитанные» запись идёт
-            // на ON_STOP, при смене фильтра/канала и при обновлении — список не прыгает.
-            if (!frame.isScrolling && frame.filter != JournalFilter.UNREAD) {
-                state.flushPendingScrollRead(preservePosition = false)
-            }
         }
     }
-
-    // После сброса отложенных отметок на ON_STOP в фильтре «Непрочитанные» возвращаем список
-    // точно к той статье, на которой остановился пользователь.
-    LaunchedEffect(reanchorRequest, magazineRows, classicRows, isMagazine) {
-        val req = reanchorRequest ?: return@LaunchedEffect
-        if (articles.any { it.id in req.flushedIds }) return@LaunchedEffect
-        val targetIdx = if (isMagazine) {
-            req.candidates.firstNotNullOfOrNull { cid ->
-                magazineRows.indexOfFirst { r ->
-                    when (r) {
-                        is MagazineRow.Hero -> r.card.id == cid
-                        is MagazineRow.Pair -> r.left.id == cid || r.right?.id == cid
-                        is MagazineRow.FeedHeader -> false
-                    }
-                }.takeIf { it >= 0 }
-            } ?: 0
-        } else {
-            req.candidates.firstNotNullOfOrNull { cid ->
-                classicRows.indexOfFirst { r -> r is JournalRow.Card && r.card.id == cid }
-                    .takeIf { it >= 0 }
-            } ?: 0
-        }
-        listState.scrollToItem(targetIdx)
-        state.consumeReanchor(req)
-    }
-
-    fun effectiveCard(card: ArticleCard): ArticleCard =
-        if (!card.isRead && card.id in pendingScrollRead) card.copy(isRead = true) else card
 
     val screenTitle = when {
         query.feedId != null -> feeds.firstOrNull { it.id == query.feedId }
@@ -898,12 +862,7 @@ fun JournalScreen(
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            state.markAllRead()
-                            coroutines.launch { snackbar.showSnackbar("Отмечено прочитанным") }
-                        },
-                    ) {
+                    IconButton(onClick = { triggerMarkAllRead() }) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = "Прочитать всё",
@@ -938,7 +897,6 @@ fun JournalScreen(
                 PullToRefreshBox(
                     isRefreshing = refresh.running,
                     onRefresh = {
-                        state.flushPendingScrollRead(preservePosition = false)
                         state.refreshScope(state.currentScope())
                     },
                     modifier = Modifier
@@ -1014,7 +972,7 @@ fun JournalScreen(
                                             ),
                                     ) {
                                         ArticleHero(
-                                            card = effectiveCard(row.card),
+                                            card = row.card,
                                             showTranslated = titlesOn && row.card.translatedLang == targetLang,
                                             onClick = { onOpenArticle(row.card.id) },
                                             onToggleRead = { state.toggleRead(row.card) },
@@ -1039,7 +997,7 @@ fun JournalScreen(
                                         horizontalArrangement = Arrangement.spacedBy(Dimensions.GridGap),
                                     ) {
                                         ArticleGridTile(
-                                            card = effectiveCard(row.left),
+                                            card = row.left,
                                             showTranslated = titlesOn && row.left.translatedLang == targetLang,
                                             onClick = { onOpenArticle(row.left.id) },
                                             onToggleRead = { state.toggleRead(row.left) },
@@ -1053,7 +1011,7 @@ fun JournalScreen(
                                         )
                                         if (row.right != null) {
                                             ArticleGridTile(
-                                                card = effectiveCard(row.right),
+                                                card = row.right,
                                                 showTranslated = titlesOn && row.right.translatedLang == targetLang,
                                                 onClick = { onOpenArticle(row.right.id) },
                                                 onToggleRead = { state.toggleRead(row.right) },
@@ -1127,7 +1085,7 @@ fun JournalScreen(
                                             onAction = { onRowSwipe(row.card, it) },
                                         ) {
                                             ArticleRow(
-                                                card = effectiveCard(row.card),
+                                                card = row.card,
                                                 showTranslated = titlesOn && row.card.translatedLang == targetLang,
                                                 onClick = { onOpenArticle(row.card.id) },
                                                 onToggleRead = { state.toggleRead(row.card) },

@@ -108,6 +108,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     /** Переход к соседней статье журнала свайпом (этап 6a); по умолчанию — никуда. */
     onOpenArticle: (Long) -> Unit = {},
+    /** Ручное переключение статуса «прочитано / непрочитано» из меню читалки. */
+    onReadChanged: (Long, Boolean) -> Unit = { _, _ -> },
 ) {
     val state = remember(articleId) {
         ReaderState(
@@ -320,7 +322,7 @@ fun ReaderScreen(
                     SheetAction(
                         title = if (ui.isRead) "Отметить непрочитанной" else "Отметить прочитанной",
                         icon = Icons.Default.CheckCircle,
-                        onClick = { state.toggleRead() },
+                        onClick = { state.toggleRead { now -> onReadChanged(articleId, now) } },
                     ),
                     SheetAction(
                         title = if (appSettings.fullscreen) "Выйти из полноэкранного режима" else "Полноэкранный режим",
