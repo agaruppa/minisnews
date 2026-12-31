@@ -77,6 +77,42 @@ class FullTextServiceTest {
             exchange.sendResponseHeaders(404, -1)
             exchange.close()
         }
+        server.createContext("/restricted.html") { exchange ->
+            exchange.sendResponseHeaders(401, -1)
+            exchange.close()
+        }
+        server.createContext("/cookie-gate.html") { exchange ->
+            val cookie = exchange.requestHeaders.getFirst("Cookie").orEmpty()
+            if (cookie.contains("session_ok=1")) {
+                exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+                exchange.sendResponseHeaders(200, page.size.toLong())
+                exchange.responseBody.use { it.write(page) }
+            } else {
+                exchange.responseHeaders.add("Set-Cookie", "session_ok=1; Path=/")
+                exchange.responseHeaders.add("Location", "/cookie-gate.html")
+                exchange.sendResponseHeaders(302, -1)
+            }
+            exchange.close()
+        }
+        server.createContext("/lying-utf8.html") { exchange ->
+            // Сервер врёт charset=utf-8, хотя байты в windows-1251
+            exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+            exchange.sendResponseHeaders(200, cp1251Page.size.toLong())
+            exchange.responseBody.use { it.write(cp1251Page) }
+            exchange.close()
+        }
+        server.createContext("/spa-with-amp.html") { exchange ->
+            val shell = """
+                <html><head>
+                  <title>SPA</title>
+                  <link rel="amphtml" href="/article.html">
+                </head><body><div id="app">Loading…</div></body></html>
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+            exchange.sendResponseHeaders(200, shell.size.toLong())
+            exchange.responseBody.use { it.write(shell) }
+            exchange.close()
+        }
         server.start()
         service = FullTextService(repo, PageFetcher(HttpClient.create()))
     }
@@ -250,5 +286,42 @@ class FullTextServiceTest {
         )
         assertTrue(repo.saveFullText(id2, extracted))
         assertEquals("https://cdn.example.com/from-fulltext.jpg", repo.article(id2)!!.imageUrl)
+    }
+
+    @Test
+    fun sessionCookieRedirectSucceeds() = runBlocking {
+        val articleId = seedFeed("${base()}/cookie-gate.html")
+        val outcome = service.load(articleId)
+        assertTrue("ожидался Ok после редиректа с кукой, получили $outcome", outcome is FullTextService.Outcome.Ok)
+        val text = repo.body(articleId)!!.contentText!!
+        assertTrue(text.contains("Apple планирует серьезно переработать систему уведомлений"))
+    }
+
+    @Test
+    fun lyingUtf8HeaderWithCp1251BodyIsRepaired() = runBlocking {
+        val articleId = seedFeed("${base()}/lying-utf8.html")
+        val outcome = service.load(articleId)
+        assertTrue(outcome is FullTextService.Outcome.Ok)
+        val text = repo.body(articleId)!!.contentText!!
+        assertTrue(text.contains("Этот абзац набран в windows-1251"))
+        assertFalse("кракозябр нет", text.contains('\uFFFD'))
+    }
+
+    @Test
+    fun ampHtmlFallbackRescuesEmptySpaPage() = runBlocking {
+        val articleId = seedFeed("${base()}/spa-with-amp.html")
+        val outcome = service.load(articleId)
+        assertTrue("AMP-резерв должен вытащить текст, получили $outcome", outcome is FullTextService.Outcome.Ok)
+        val text = repo.body(articleId)!!.contentText!!
+        assertTrue(text.contains("Apple планирует серьезно переработать систему уведомлений"))
+    }
+
+    @Test
+    fun http401ReportsRestrictedLoading() = runBlocking {
+        val articleId = seedFeed("${base()}/restricted.html")
+        val outcome = service.load(articleId)
+        assertTrue(outcome is FullTextService.Outcome.Failure)
+        val msg = (outcome as FullTextService.Outcome.Failure).message
+        assertTrue("должен быть код 401: $msg", msg.contains("401"))
     }
 }

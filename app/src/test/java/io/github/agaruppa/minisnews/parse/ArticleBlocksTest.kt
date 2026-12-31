@@ -121,4 +121,47 @@ class ArticleBlocksTest {
         assertTrue(ArticleBlocks.fromPlainText(null).isEmpty())
         assertTrue(ArticleBlocks.fromPlainText("   \n  \n").isEmpty())
     }
+
+    @Test
+    fun bareTextNodesAndDoubleBrSplitIntoParagraphs() {
+        val html = """
+            <div>
+              Первый абзац без тега p с <b>жирным</b> словом.<br><br>
+              Второй абзац после двойного переноса.
+              <figure><picture><source srcset="https://cdn.example.org/sm.jpg 320w, https://cdn.example.org/hd.jpg 1200w"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Фото"></picture></figure>
+              Третий абзац после картинки.
+            </div>
+        """.trimIndent()
+        val blocks = ArticleBlocks.fromHtml(html, "https://example.org/article")
+        val paras = blocks.filterIsInstance<ArticleBlock.Paragraph>()
+        assertEquals(3, paras.size)
+        assertTrue(paras[0].runs.any { it.text.contains("жирным") && it.bold })
+        assertTrue(paras[1].runs.joinToString("") { it.text }.contains("Второй абзац"))
+        assertTrue(paras[2].runs.joinToString("") { it.text }.contains("Третий абзац"))
+        val img = blocks.filterIsInstance<ArticleBlock.Image>().single()
+        assertEquals("https://cdn.example.org/hd.jpg", img.url)
+        assertEquals("Фото", img.alt)
+    }
+
+    @Test
+    fun lazyLoadImagePrefersDataSrcOverPlaceholder() {
+        val html = """
+            <p><img src="https://example.org/placeholder.png" data-src="https://cdn.example.org/real-photo.webp" alt="Снимок"></p>
+        """.trimIndent()
+        val blocks = ArticleBlocks.fromHtml(html, "https://example.org/")
+        val img = blocks.filterIsInstance<ArticleBlock.Image>().single()
+        assertEquals("https://cdn.example.org/real-photo.webp", img.url)
+    }
+
+    @Test
+    fun preAndDataTableRenderedCleanly() {
+        val html = "<pre>line 1\n  line 2</pre>" +
+            "<table><tr><th>CPU</th><th>Score</th></tr><tr><td>M4</td><td>3800</td></tr></table>"
+        val blocks = ArticleBlocks.fromHtml(html, null)
+        val texts = blocks.filterIsInstance<ArticleBlock.Paragraph>()
+            .map { it.runs.joinToString("") { r -> r.text } }
+        assertTrue("pre сохранил перенос строки: ${texts[0]}", texts[0].contains("line 1\n  line 2"))
+        assertEquals("CPU · Score", texts[1])
+        assertEquals("M4 · 3800", texts[2])
+    }
 }

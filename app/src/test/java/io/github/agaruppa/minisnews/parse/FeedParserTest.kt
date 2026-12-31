@@ -237,4 +237,64 @@ class FeedParserTest {
         """.trimIndent()
         assertEquals("https://cdn.example.com/real.jpg", Text.firstImage(html))
     }
+
+    @Test
+    fun `yandex full-text and turbo content extracted as full html`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"
+                 xmlns:yandex="http://news.yandex.ru"
+                 xmlns:turbo="http://turbo.yandex.ru">
+              <channel>
+                <title>RuNews</title>
+                <item>
+                  <title>Новость &#8212; проверка &amp;#x2014; сущностей &#8217;ok</title>
+                  <link>https://example.ru/1</link>
+                  <description>Короткий анонс</description>
+                  <yandex:full-text>Первый абзац полной новости из yandex:full-text.
+
+Второй абзац с подробностями &amp; деталями.</yandex:full-text>
+                </item>
+                <item>
+                  <title>Турбо новость</title>
+                  <link>https://example.ru/2</link>
+                  <description>Тизер</description>
+                  <turbo:content><![CDATA[<p>Полный текст из turbo:content с картинкой.</p><picture><source srcset="https://cdn.example.ru/s-400.jpg 400w, https://cdn.example.ru/s-1200.jpg 1200w"></picture>]]></turbo:content>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+        val feed = parser.parse(xml.toByteArray(), baseUrl = "https://example.ru/rss")
+        assertEquals(2, feed.items.size)
+        val first = feed.items[0]
+        assertTrue("числовая сущность тире декодирована: ${first.title}", first.title!!.contains("—"))
+        assertTrue("числовая сущность апострофа декодирована: ${first.title}", first.title.contains("’"))
+        assertNotNull(first.contentHtml)
+        assertTrue(first.contentHtml!!.contains("<p>Первый абзац полной новости"))
+        assertTrue(first.contentHtml.contains("<p>Второй абзац с подробностями"))
+
+        val second = feed.items[1]
+        assertTrue(second.contentHtml.orEmpty().contains("Полный текст из turbo:content"))
+        assertEquals("https://cdn.example.ru/s-1200.jpg", second.imageUrl)
+    }
+
+    @Test
+    fun `rich long html description promoted to contentHtml`() {
+        val para = "Длинный содержательный абзац статьи из блога, опубликованной целиком в description с тегами и форматированием. ".repeat(4)
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"><channel>
+              <title>FullDescBlog</title>
+              <item>
+                <title>Пост</title>
+                <link>https://blog.example.org/post-1</link>
+                <description><![CDATA[<p>$para</p><p>$para</p>]]></description>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val feed = parser.parse(xml.toByteArray(), baseUrl = "https://blog.example.org/rss")
+        val item = feed.items.single()
+        assertNotNull("полный HTML из description должен попасть в contentHtml", item.contentHtml)
+        assertTrue(item.contentHtml!!.contains("<p>"))
+    }
 }

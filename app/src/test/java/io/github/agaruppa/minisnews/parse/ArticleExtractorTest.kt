@@ -196,4 +196,92 @@ class ArticleExtractorTest {
         assertEquals("windows-1251", charset.name().lowercase())
         assertNotNull(bytes)
     }
+
+    @Test
+    fun jsonLdArticleBodyRescuesJsShellPage() {
+        val body = "Первый длинный абзац статьи из JSON-LD, который присутствует даже на SPA-странице без серверного рендера DOM.\n\n" +
+            "Второй абзац с подробностями, фактами, запятыми и числами, чтобы длина уверенно превышала порог."
+        val html = """
+            <html>
+              <head>
+                <title>SPA Сайт</title>
+                <meta property="og:image" content="https://cdn.example.org/hero.jpg">
+                <script type="application/ld+json">
+                {
+                  "@context": "https://schema.org",
+                  "@graph": [
+                    { "@type": "WebSite", "name": "SPA Сайт" },
+                    {
+                      "@type": "NewsArticle",
+                      "headline": "Заголовок из JSON-LD",
+                      "articleBody": "${body.replace("\n", "\\n")}",
+                      "image": { "@type": "ImageObject", "url": "https://cdn.example.org/ld-hero.jpg" }
+                    }
+                  ]
+                }
+                </script>
+              </head>
+              <body><div id="root">Загрузка…</div></body>
+            </html>
+        """.trimIndent()
+        val e = ArticleExtractor.extract(html, "https://example.org/spa-news")!!
+        assertEquals("Заголовок из JSON-LD", e.title)
+        assertTrue(e.contentText.contains("Первый длинный абзац статьи из JSON-LD"))
+        assertTrue(e.contentText.contains("Второй абзац с подробностями"))
+        assertEquals(listOf("https://cdn.example.org/ld-hero.jpg"), e.images)
+    }
+
+    @Test
+    fun divWithBrLayoutWithoutParagraphTagsIsExtracted() {
+        val html = """
+            <html><head><title>Старый сайт</title></head><body>
+              <div class="sidebar"><a href="/1">Новость 1</a><a href="/2">Новость 2</a></div>
+              <div class="js-mediator-article">
+                <h1>Статья на дивах</h1>
+                Первый большой абзац статьи без тега p, зато с запятыми, подробностями и длинным осмысленным текстом для читателя.<br><br>
+                Второй большой абзац после двойного переноса строки, который продолжает рассказ и раскрывает тему.<br><br>
+                <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><noscript><img src="https://cdn.example.org/photo.jpg" width="800" height="500"></noscript>
+                Третий абзац после картинки из noscript.
+              </div>
+              <div style="display:none">Скрытый мусорный текст для ботов и диалогов.</div>
+            </body></html>
+        """.trimIndent()
+        val e = ArticleExtractor.extract(html, "https://example.org/old")!!
+        assertTrue(e.contentText.contains("Первый большой абзац статьи без тега p"))
+        assertTrue(e.contentText.contains("Второй большой абзац после двойного переноса"))
+        assertTrue(e.contentText.contains("Третий абзац после картинки"))
+        assertFalse("скрытый блок вырезан", e.contentText.contains("Скрытый мусорный текст"))
+        assertEquals(listOf("https://cdn.example.org/photo.jpg"), e.images)
+    }
+
+    @Test
+    fun descendKeepsLeadParagraphInSiblingBlock() {
+        val html = """
+            <html><head><title>Лид и тело</title></head><body>
+              <article>
+                <div class="lead">
+                  <p>Очень важный вводный абзац статьи, который лежит в отдельном блоке перед основным телом и не должен потеряться при спуске.</p>
+                </div>
+                <div class="article-body">
+                  <p>${"Длинный основной абзац статьи с деталями, фактами и запятыми, который занимает большую часть текста. ".repeat(6)}</p>
+                  <p>${"Второй длинный основной абзац статьи с выводами, цифрами и дополнительным контекстом. ".repeat(6)}</p>
+                </div>
+              </article>
+            </body></html>
+        """.trimIndent()
+        val e = ArticleExtractor.extract(html, "https://example.org/lead")!!
+        assertTrue("лид сохранён", e.contentText.contains("Очень важный вводный абзац"))
+        assertTrue("основное тело сохранено", e.contentText.contains("Длинный основной абзац"))
+    }
+
+    @Test
+    fun ampUrlOfFindsAndResolvesAmpLink() {
+        val html = """
+            <html><head>
+              <link rel="canonical" href="https://example.org/news/42">
+              <link rel="amphtml" href="/amp/news/42">
+            </head><body></body></html>
+        """.trimIndent()
+        assertEquals("https://example.org/amp/news/42", ArticleExtractor.ampUrlOf(html, "https://example.org/news/42"))
+    }
 }

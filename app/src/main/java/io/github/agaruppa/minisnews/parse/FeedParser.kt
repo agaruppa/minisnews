@@ -131,7 +131,11 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
             }
             "content:encoded", "encoded" -> {
                 val v = readText(parser).trim()
-                if (v.isNotEmpty()) item.content = v
+                if (v.isNotEmpty()) item.setContentIfRicher(v, allowPlainText = false)
+            }
+            "yandex:full-text", "full-text", "fulltext", "turbo:content" -> {
+                val v = readText(parser).trim()
+                if (v.isNotEmpty()) item.setContentIfRicher(v, allowPlainText = raw != "turbo:content")
             }
             "content" -> {
                 // Может быть как Atom <content src=...>, так и <media:content url=...>
@@ -150,7 +154,7 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                     skip(parser)
                 } else {
                     val v = readText(parser).trim()
-                    if (v.isNotEmpty()) item.content = v
+                    if (v.isNotEmpty()) item.setContentIfRicher(v, allowPlainText = false)
                 }
             }
             "media:content", "media:thumbnail" -> {
@@ -185,6 +189,10 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                 "creator", "author" -> {
                     val v = readAuthor(parser)
                     if (v.isNotEmpty() && item.author == null) item.author = v
+                }
+                "full-text", "fulltext" -> {
+                    val v = readText(parser).trim()
+                    if (v.isNotEmpty()) item.setContentIfRicher(v, allowPlainText = true)
                 }
                 "thumbnail" -> {
                     val url = parser.getAttributeValue(null, "url")
@@ -328,10 +336,38 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
 
         fun resolve(href: String?): String? = Urls.resolve(base, href)
 
+        /**
+         * Сохраняет более длинный вариант тела статьи (если в ленте есть и короткий
+         * `<content:encoded>`, и полный `<yandex:full-text>` / `<turbo:content>`).
+         * Плоский текст без HTML-тегов из `<yandex:full-text>` оборачивается в `<p>`.
+         */
+        fun setContentIfRicher(raw: String, allowPlainText: Boolean) {
+            val normalized = if (allowPlainText && !Text.looksLikeHtml(raw)) {
+                Text.plainToHtml(raw)
+            } else {
+                raw
+            }
+            if (normalized.isBlank()) return
+            val existing = content
+            if (existing == null || Text.clean(normalized).length > Text.clean(existing).length) {
+                content = normalized
+            }
+        }
+
         fun build(): ParsedItem {
             val cleanTitle = title?.let { Text.clean(it) }?.takeIf { it.isNotEmpty() }
             val link = url ?: Urls.resolve(base, guid)
-            val html = content?.takeIf { it.isNotBlank() }
+            // Если в ленте нет отдельного content:encoded / yandex:full-text, но <description>
+            // содержит полноценную HTML-статью (с разметкой абзацев и длиннее тизера) —
+            // сохраняем её и как contentHtml, чтобы читалка показала форматированный текст сразу.
+            val promotedSummaryHtml = if (content.isNullOrBlank() && summary != null &&
+                Text.hasBlockHtml(summary!!) && Text.clean(summary).length >= FULL_DESCRIPTION_MIN_CHARS
+            ) {
+                summary
+            } else {
+                null
+            }
+            val html = (content ?: promotedSummaryHtml)?.takeIf { it.isNotBlank() }
             val image = imageUrl
                 ?: Text.firstImage(html ?: summary)?.let { Urls.resolve(base, it) }
             return ParsedItem(
@@ -345,6 +381,11 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
                 imageUrl = image,
             )
         }
+    }
+
+    companion object {
+        /** Порог длины плоского текста в HTML-`<description>`, выше которого считаем его полным телом. */
+        private const val FULL_DESCRIPTION_MIN_CHARS = 600
     }
 }
 
@@ -380,30 +421,104 @@ object Urls {
 object Text {
 
     private val TAGS = Regex("""<[^>]*>""")
+    private val HTML_TAG = Regex("""<(?:p|div|br|img|a|h[1-6]|ul|ol|li|blockquote|figure|section|article|table|span|strong|em|b|i)\b""", RegexOption.IGNORE_CASE)
+    private val BLOCK_HTML_TAG = Regex("""<(?:p|div|br|h[1-6]|ul|ol|li|blockquote|figure|section|article|table)\b""", RegexOption.IGNORE_CASE)
     private val SPACES = Regex("""\s+""")
-    private val IMG_TAG = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val IMG_TAG = Regex("""<(?:img|source)\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val IMG_ATTRS = listOf(
-        Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
         Regex("""\bdata-src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
         Regex("""\bdata-lazy-src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
         Regex("""\bdata-original\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""\bdata-hi-res-src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
     )
-    private val IMG_SRCSET = Regex("""\bsrcset\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val IMG_SRCSET = Regex("""\b(?:data-)?srcset\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
     private val ENTITIES = mapOf(
         "nbsp" to " ", "mdash" to "—", "ndash" to "–", "laquo" to "«", "raquo" to "»",
         "hellip" to "…", "copy" to "©", "reg" to "®", "trade" to "™", "rsquo" to "’",
-        "lsquo" to "‘", "ldquo" to "“", "rdquo" to "”", "bull" to "•", "middot" to "·",
+        "lsquo" to "‘", "ldquo" to "“", "rdquo" to "”", "sbquo" to "‚", "bdquo" to "„",
+        "lsaquo" to "‹", "rsaquo" to "›", "bull" to "•", "middot" to "·",
         "deg" to "°", "euro" to "€", "pound" to "£", "times" to "×", "minus" to "−",
-        "quot" to "\"", "apos" to "'", "lt" to "<", "gt" to ">", "amp" to "&",
+        "plusmn" to "±", "divide" to "÷", "sect" to "§", "para" to "¶",
+        "frac12" to "½", "frac14" to "¼", "frac34" to "¾",
+        "rarr" to "→", "larr" to "←", "uarr" to "↑", "darr" to "↓", "harr" to "↔",
+        "prime" to "′", "quot" to "\"", "apos" to "'", "lt" to "<", "gt" to ">", "amp" to "&",
         "thinsp" to " ", "ensp" to " ", "emsp" to " ", "shy" to "",
     )
 
     private val NAMED = Regex("""&([A-Za-z][A-Za-z0-9]{1,31});""")
+    private val NUMERIC = Regex("""&#(?:x([0-9A-Fa-f]{1,6})|([0-9]{1,7}));""")
 
-    /** HTML-сущности → символы (XML-парсер уже развернул &amp; и т.п. один раз). */
-    fun unescapeHtml(s: String): String = NAMED.replace(s) { m ->
-        ENTITIES[m.groupValues[1].lowercase()] ?: m.value
+    /** HTML-сущности (именованные и числовые `&#8212;` / `&#x2014;`) → символы. */
+    fun unescapeHtml(s: String): String {
+        val withNumeric = NUMERIC.replace(s) { m ->
+            val hex = m.groupValues[1]
+            val dec = m.groupValues[2]
+            val cp = if (hex.isNotEmpty()) hex.toIntOrNull(16) else dec.toIntOrNull(10)
+            if (cp != null && cp in 0x20..0x10FFFF && !Character.isISOControl(cp)) {
+                runCatching { String(Character.toChars(cp)) }.getOrDefault(m.value)
+            } else if (cp == 0x09 || cp == 0x0A || cp == 0x0D) {
+                " "
+            } else {
+                m.value
+            }
+        }
+        return NAMED.replace(withNumeric) { m ->
+            ENTITIES[m.groupValues[1].lowercase()] ?: m.value
+        }
+    }
+
+    /** Есть ли в строке HTML-разметка (а не просто плоский текст). */
+    fun looksLikeHtml(s: String): Boolean = HTML_TAG.containsMatchIn(s)
+
+    /** Есть ли в строке блочная HTML-разметка (абзацы, переносы, заголовки, списки). */
+    fun hasBlockHtml(s: String): Boolean = BLOCK_HTML_TAG.containsMatchIn(s)
+
+    /** Плоский текст (например, из `<yandex:full-text>`) → абзацы `<p>…</p>`. */
+    fun plainToHtml(text: String): String {
+        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        val sb = StringBuilder(text.length + 64)
+        for (raw in lines) {
+            val line = SPACES.replace(unescapeHtml(raw), " ").trim()
+            if (line.isEmpty()) continue
+            sb.append("<p>")
+            for (c in line) {
+                when (c) {
+                    '&' -> sb.append("&amp;")
+                    '<' -> sb.append("&lt;")
+                    '>' -> sb.append("&gt;")
+                    '"' -> sb.append("&quot;")
+                    else -> sb.append(c)
+                }
+            }
+            sb.append("</p>")
+        }
+        return sb.toString()
+    }
+
+    /** Выбор лучшего кандидата из `srcset` (максимальная ширина ≤ 1600w, без `data:`). */
+    fun pickFromSrcset(srcset: String?): String? {
+        if (srcset.isNullOrBlank()) return null
+        val candidates = ArrayList<Pair<String, Int>>()
+        for (part in srcset.split(',')) {
+            val trimmed = part.trim()
+            if (trimmed.isEmpty()) continue
+            val tokens = trimmed.split(SPACES)
+            val url = tokens.firstOrNull()?.trim().orEmpty()
+            if (url.isEmpty() || url.startsWith("data:", ignoreCase = true)) continue
+            val descriptor = tokens.getOrNull(1)?.lowercase().orEmpty()
+            val score = when {
+                descriptor.endsWith("w") -> descriptor.dropLast(1).toIntOrNull() ?: 0
+                descriptor.endsWith("x") -> ((descriptor.dropLast(1).toDoubleOrNull() ?: 1.0) * 600).toInt()
+                else -> 0
+            }
+            candidates.add(url to score)
+        }
+        if (candidates.isEmpty()) return null
+        val reasonable = candidates.filter { it.second in 1..1600 }.maxByOrNull { it.second }
+        if (reasonable != null) return reasonable.first
+        return candidates.maxByOrNull { it.second }?.first ?: candidates.first().first
     }
 
     /** Значение известной HTML-сущности по имени (без & и ;), null — если такой нет. */
@@ -423,7 +538,7 @@ object Text {
         return plain.take(maxLength).trimEnd() + "…"
     }
 
-    /** Первая картинка из HTML (src, data-src, data-lazy-src, data-original, srcset; пропускает data: URI). */
+    /** Первая картинка из HTML (data-src, data-lazy-src, data-original, src, srcset; пропускает data: URI). */
     fun firstImage(html: String?): String? {
         if (html.isNullOrBlank()) return null
         for (match in IMG_TAG.findAll(html)) {
@@ -435,12 +550,7 @@ object Text {
                 }
             }
             val srcset = IMG_SRCSET.find(tag)?.groupValues?.getOrNull(1)?.trim()
-            if (!srcset.isNullOrEmpty()) {
-                val first = srcset.substringBefore(',').trim().substringBefore(' ').trim()
-                if (first.isNotEmpty() && !first.startsWith("data:", ignoreCase = true)) {
-                    return first
-                }
-            }
+            pickFromSrcset(srcset)?.let { return it }
         }
         return null
     }

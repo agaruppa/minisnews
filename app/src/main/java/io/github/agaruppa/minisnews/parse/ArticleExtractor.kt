@@ -40,7 +40,10 @@ object ArticleExtractor {
     private const val MAX_DESCENT = 6
 
     /** Ребёнок должен держать не меньше этой доли текста абзацев родителя. */
-    private const val DESCENT_RATIO = 0.8
+    private const val DESCENT_RATIO = 0.85
+
+    /** Если у соседей дочернего блока есть абзац не короче этого — не спускаемся, чтобы не потерять лид/часть статьи. */
+    private const val SIBLING_LEAD_MIN = 120
 
     /** Внутрь этих элементов не спускаемся: это уже само содержимое. */
     private val LEAF_TAGS = setOf("p", "pre", "blockquote", "figure", "ul", "ol", "table", "h1", "h2")
@@ -51,20 +54,54 @@ object ArticleExtractor {
         "main",
         "[itemprop=articleBody]",
         "[itemprop=articleBody] div",
+        "[itemtype*=NewsArticle]",
+        "[itemtype*=Article]",
         ".entry-content",
+        ".entry__content",
         ".post-content",
+        ".post__body",
+        ".post__text",
+        ".post-text",
         ".article-content",
+        ".article__content",
         ".article-body",
+        ".article__body",
+        ".article__text",
+        ".article-text",
+        ".article_text",
+        ".articleBody",
         ".post-body",
+        ".tm-article-body",
+        ".topic-body__content",
+        ".js-mediator-article",
+        ".news-text",
+        ".news__text",
+        ".story__content",
+        ".content-body",
+        ".rich-text",
+        ".markdown-body",
+        ".prose",
+        ".b-article",
         ".entry",
         ".content",
         "#content",
         ".story",
-        ".article__body",
     )
 
     /** Теги, из которых может состоять основной блок (для резервного скоринга). */
     private val SCORE_TAGS = setOf("div", "section", "article", "main", "td", "body")
+
+    /** Положительные токены class/id для скоринга кандидатов. */
+    private val POSITIVE_TOKEN = Regex(
+        "(?i)(^|[-_ ])(article|body|content|entry|main|page|post|text|blog|story|news|prose|markdown|richtext)([-_ ]|$)",
+    )
+
+    /** Отрицательные токены class/id: списки карточек, сайдбары, попапы, куки-баннеры. */
+    private val NEGATIVE_TOKEN = Regex(
+        "(?i)(^|[-_ ])(sidebar|side[-_ ]?bar|widget|related|recirc|recommended|popular|trending|" +
+            "teaser|teasers|card[-_ ]?list|news[-_ ]?list|feed[-_ ]?list|menu|navbar|breadcrumb|" +
+            "footer|header|popup|modal|cookie|consent|gdpr|banner|promo|sponsor|paywall|subscribe|newsletter)([-_ ]|$)",
+    )
 
     /** Мусор страницы: в содержимое не входит никогда. */
     private val PAGE_JUNK_TAGS = setOf(
@@ -74,10 +111,13 @@ object ArticleExtractor {
 
     private val PAGE_JUNK_ROLES = setOf("navigation", "complementary", "banner", "contentinfo", "search")
 
-    /** Классы/идентификаторы комментариев: их в статье быть не должно. */
+    /** Классы/идентификаторы комментариев и оверлеев: их в статье быть не должно. */
     private val COMMENT_TOKEN = Regex(
-        "(^|[-_ ])(comments?|commentlist|commentform|disqus|respond|replies|discussion)([-_ ]|$)",
+        "(?i)(^|[-_ ])(comments?|commentlist|commentform|disqus|respond|replies|discussion|" +
+            "cookie[-_ ]?banner|cookie[-_ ]?consent|cookie[-_ ]?notice|gdpr[-_ ]?banner)([-_ ]|$)",
     )
+
+    private val HIDDEN_STYLE = Regex("""(?i)\b(?:display\s*:\s*none|visibility\s*:\s*hidden)\b""")
 
     /** Признаки иконок/баннеров/трекеров в alt, class, id и имени файла. */
     private val JUNK_IMAGE_TOKEN = Regex(
@@ -94,6 +134,21 @@ object ArticleExtractor {
     )
 
     /**
+     * Ищет официальную AMP-версию статьи (`<link rel="amphtml" href="…">`), если издатель
+     * её объявил. Используется как резерв, когда основная 200-OK страница оказалась пустой SPA.
+     */
+    fun ampUrlOf(html: String?, baseUrl: String?): String? {
+        if (html.isNullOrBlank() || !html.contains("amphtml", ignoreCase = true)) return null
+        val doc = runCatching { Jsoup.parse(html, baseUrl ?: "") }.getOrNull() ?: return null
+        val href = doc.selectFirst("link[rel~=\\bamphtml\\b][href]")?.attr("href")?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        val resolved = resolve(baseUrl, href) ?: return null
+        if (!resolved.startsWith("http://", true) && !resolved.startsWith("https://", true)) return null
+        if (!baseUrl.isNullOrBlank() && resolved.equals(baseUrl, ignoreCase = true)) return null
+        return resolved
+    }
+
+    /**
      * Разбирает HTML страницы статьи.
      * @return null, если осмысленного текста не нашлось вовсе.
      */
@@ -102,14 +157,42 @@ object ArticleExtractor {
         url: String? = null,
         options: AdStripOptions = AdStripOptions(),
     ): ExtractedArticle? {
-        if (html.isNullOrBlank()) return null
+        if (html.isNullOrBlank() || !html.contains('<')) return null
         val doc = runCatching { Jsoup.parse(html, url ?: "") }.getOrNull() ?: return null
 
-        val title = titleOf(doc)
+        // JSON-LD и og:image снимаем ДО dropPageJunk, пока <script> и <head> не тронуты.
+        val jsonLd = JsonLdExtractor.extract(doc, url)
+        val ogImage = doc.selectFirst("meta[property=og:image], meta[name=twitter:image]")
+            ?.attr("content")?.trim()?.let { resolve(url, it) }
+            ?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        val title = titleOf(doc) ?: jsonLd?.headline
+
+        unwrapNoscriptImages(doc)
         dropPageJunk(doc)
 
+        val htmlResult = extractFromDom(doc, title, url, options)
+
+        // Резерв JSON-LD: если DOM не дал текста или SPA отдала лишь короткую заглушку,
+        // а в JSON-LD лежит полноценная статья (≥ 2× длиннее и ≥ 500 знаков) — берём её.
+        if (jsonLd != null && jsonLd.body.length >= MIN_TEXT) {
+            val useJsonLd = htmlResult == null ||
+                htmlResult.contentText.length < MIN_TEXT ||
+                (jsonLd.body.length >= htmlResult.contentText.length * 2 && jsonLd.body.length >= 500)
+            if (useJsonLd) {
+                buildFromJsonLd(jsonLd, title, ogImage, url, options)?.let { return it }
+            }
+        }
+        return htmlResult
+    }
+
+    private fun extractFromDom(
+        doc: Document,
+        title: String?,
+        url: String?,
+        options: AdStripOptions,
+    ): ExtractedArticle? {
         val candidate = pickCandidate(doc) ?: return null
-        var cleaned = AdStrip.stripElement(candidate, options)
+        val cleaned = AdStrip.stripElement(candidate, options)
 
         // заголовок статьи уже показан читалкой отдельно — дублировать его в тексте не нужно
         if (!title.isNullOrBlank()) {
@@ -128,6 +211,39 @@ object ArticleExtractor {
         return ExtractedArticle(
             title = title,
             contentHtml = cleaned.html(),
+            contentText = text,
+            blocks = blocks,
+            images = images,
+        )
+    }
+
+    private fun buildFromJsonLd(
+        data: JsonLdExtractor.ArticleData,
+        title: String?,
+        ogImage: String?,
+        url: String?,
+        options: AdStripOptions,
+    ): ExtractedArticle? {
+        val bodyHtml = if (Text.looksLikeHtml(data.body)) {
+            AdStrip.strip(data.body, options)
+        } else {
+            Text.plainToHtml(data.body)
+        }
+        val leadImage = (data.image ?: ogImage)?.takeIf {
+            !JUNK_IMAGE_FILE.containsMatchIn(it) && !AdStrip.isTrackerUrl(it) && !AdStrip.isAdUrl(it)
+        }
+        val fullHtml = if (leadImage != null && !bodyHtml.contains(leadImage)) {
+            "<img src=\"$leadImage\">$bodyHtml"
+        } else {
+            bodyHtml
+        }
+        val blocks = AdStrip.stripBlocks(ArticleBlocks.fromHtml(fullHtml, url), options)
+        val text = ArticleBlocks.plainText(blocks)
+        if (text.isBlank()) return null
+        val images = blocks.filterIsInstance<ArticleBlock.Image>().map { it.url }.distinct()
+        return ExtractedArticle(
+            title = data.headline ?: title,
+            contentHtml = fullHtml,
             contentText = text,
             blocks = blocks,
             images = images,
@@ -173,7 +289,7 @@ object ArticleExtractor {
 
     /**
      * Спуск внутрь выбранного блока: если ребёнок держит почти весь текст абзацев
-     * (≥ 80 %), берём его. Так из кандидата уходят шапка с автором и обвязка.
+     * (≥ 85 %) и у соседей нет полноценных абзацев статьи, берём его.
      */
     private fun descend(start: Element): Element {
         var current = start
@@ -187,23 +303,35 @@ object ArticleExtractor {
             val childScore = paragraphScore(child)
             if (childScore < score * DESCENT_RATIO) return current
             if (child.text().length < MIN_TEXT) return current
+            // Не отбрасываем соседние блоки, если там лежит лид или часть текста статьи.
+            val siblingHasLead = current.children().any { sib ->
+                sib !== child && sib.select("p").any { it.text().trim().length >= SIBLING_LEAD_MIN }
+            }
+            if (siblingHasLead) return current
             current = child
         }
         return current
     }
 
-    /** Оценка только по абзацам: длина значимых абзацев плюс запятые. */
+    /** Оценка по абзацам: `<p>`, цитаты и текстовые `<div>` без вложенных `<p>` (вёрстка на `<br>`). */
     private fun paragraphScore(el: Element): Double {
         var score = 0.0
-        for (p in el.select("p")) {
+        for (p in el.select("p, blockquote")) {
             val text = p.text()
+            if (text.length < MIN_PARAGRAPH) continue
+            score += text.length + 25.0 * text.count { it == ',' }
+        }
+        // Сайты без <p>: абзацы прямо в <div> через <br> или голый текст.
+        for (div in el.select("div")) {
+            if (div.selectFirst("p, div, article, section, ul, ol, table") != null) continue
+            val text = div.ownText().trim()
             if (text.length < MIN_PARAGRAPH) continue
             score += text.length + 25.0 * text.count { it == ',' }
         }
         return score
     }
 
-    /** Резервный путь: скоринг блоков по абзацам (классическая идея Readability). */
+    /** Резервный путь: скоринг блоков по абзацам и текстовым `<div>` (идея Readability). */
     private fun fallbackCandidate(body: Element): Element? {
         val scores = HashMap<Element, Double>()
         for (p in body.select("p, pre, blockquote")) {
@@ -217,48 +345,112 @@ object ArticleExtractor {
                 scores[gp] = (scores[gp] ?: 0.0) + weight / 2.0
             }
         }
-        val long = scores.entries
-            .filter { it.key.text().length >= MIN_TEXT }
-            .maxByOrNull { it.value }
-        if (long != null) return long.key
+        // Запасной сбор для вёрстки на <div> + <br> без тегов <p>.
+        for (div in body.select("div, section")) {
+            val own = div.ownText().trim()
+            if (own.length < MIN_PARAGRAPH) continue
+            val weight = own.length + 25.0 * own.count { it == ',' }
+            scores[div] = (scores[div] ?: 0.0) + weight
+            div.parent()?.takeIf { it.tagName().lowercase() in SCORE_TAGS }?.let { parent ->
+                scores[parent] = (scores[parent] ?: 0.0) + weight / 2.0
+            }
+        }
+        // Корректируем оценки на долю ссылок и class/id-подсказки.
+        val adjusted = scores.entries.map { (el, raw) ->
+            val len = el.text().length.coerceAtLeast(1)
+            val linkChars = el.select("a").sumOf { it.text().length }
+            val linkShare = (linkChars.toDouble() / len).coerceIn(0.0, 0.9)
+            val weighted = raw * (1.0 - linkShare) * classWeight(el)
+            el to weighted
+        }
+        val long = adjusted
+            .filter { it.first.text().length >= MIN_TEXT }
+            .maxByOrNull { it.second }
+        if (long != null) return long.first
         // страница короче порога — берём лучшего из того, что есть
-        return scores.entries.maxByOrNull { it.value }?.key
+        return adjusted.maxByOrNull { it.second }?.first
     }
 
-    /** Оценка кандидата: текст абзацев с бонусом за запятые, минус доля ссылок. */
+    /** Оценка кандидата: текст абзацев с бонусом за запятые, минус доля ссылок, учёт class/id. */
     private fun scoreOf(el: Element): Double {
         val text = el.text()
         if (text.length < MIN_TEXT) return 0.0
-        var score = 0.0
-        for (p in el.select("p")) {
-            val t = p.text()
-            if (t.length < MIN_PARAGRAPH) continue
-            score += t.length + 25.0 * t.count { it == ',' }
-        }
+        var score = paragraphScore(el)
         if (score == 0.0) score = text.length / 2.0
         val tag = el.tagName().lowercase()
         if (tag == "article" || tag == "main") score *= 1.25
+        score *= classWeight(el)
         val linkChars = el.select("a").sumOf { it.text().length }
         val linkShare = (linkChars.toDouble() / text.length).coerceIn(0.0, 0.9)
         score *= (1.0 - linkShare)
         return score
     }
 
+    private fun classWeight(el: Element): Double {
+        val cls = el.attr("class")
+        val id = el.attr("id")
+        if (cls.isBlank() && id.isBlank()) return 1.0
+        val combined = "$cls $id"
+        var mult = 1.0
+        if (POSITIVE_TOKEN.containsMatchIn(combined)) mult *= 1.2
+        if (NEGATIVE_TOKEN.containsMatchIn(combined)) mult *= 0.25
+        return mult
+    }
+
     // --- мусор страницы ---------------------------------------------------------
 
+    /**
+     * Разворачивает `<noscript>` с lazy-load картинками (`<noscript><img src="…"></noscript>`),
+     * пока `dropPageJunk` не удалил `<noscript>` целиком.
+     */
+    private fun unwrapNoscriptImages(doc: Document) {
+        val noscripts = doc.body().select("noscript").toList()
+        for (ns in noscripts) {
+            val inner = ns.data().ifBlank { ns.html() }.trim()
+            if (inner.isEmpty() || !inner.contains("<img", ignoreCase = true)) continue
+            if (inner.contains("<script", ignoreCase = true) || inner.contains("<iframe", ignoreCase = true)) continue
+            val frag = runCatching { Jsoup.parseBodyFragment(inner) }.getOrNull() ?: continue
+            val imgs = frag.body().select("picture, img")
+            if (imgs.isEmpty()) continue
+            val prev = ns.previousElementSibling()
+            if (prev != null && prev.tagName().lowercase() == "img") {
+                val prevSrc = prev.attr("src").trim()
+                if (prevSrc.isEmpty() || prevSrc.startsWith("data:", true)) {
+                    prev.remove()
+                }
+            }
+            for (media in imgs) {
+                ns.before(media.clone())
+            }
+            ns.remove()
+        }
+    }
+
     private fun dropPageJunk(doc: Document) {
+        val bodyTextLen = doc.body().text().length.coerceAtLeast(1)
         val found = ArrayList<Element>()
         for (el in doc.body().allElements) {
+            if (el === doc.body()) continue
             val tag = el.tagName().lowercase()
             val role = el.attr("role").trim().lowercase()
             if (tag in PAGE_JUNK_TAGS || role in PAGE_JUNK_ROLES) {
                 found.add(el)
                 continue
             }
+            // Скрытые блоки (hidden, display:none, visibility:hidden) — не сносим, если внутри полстраницы.
+            val hidden = el.hasAttr("hidden") ||
+                el.attr("aria-hidden").equals("true", ignoreCase = true) ||
+                HIDDEN_STYLE.containsMatchIn(el.attr("style"))
+            if (hidden && el.text().length < bodyTextLen / 2) {
+                found.add(el)
+                continue
+            }
             if (el.hasAttr("class") || el.hasAttr("id")) {
                 val classTokens = el.attr("class").split(' ', '\t', '\n').filter { it.isNotBlank() }
                 val idTokens = el.attr("id").split(' ', '\t', '\n').filter { it.isNotBlank() }
-                if ((classTokens + idTokens).any { COMMENT_TOKEN.containsMatchIn(camelToDashes(it)) }) {
+                if ((classTokens + idTokens).any { COMMENT_TOKEN.containsMatchIn(camelToDashes(it)) } &&
+                    el.text().length < bodyTextLen / 2
+                ) {
                     found.add(el)
                 }
             }
@@ -334,17 +526,7 @@ object ArticleExtractor {
     /** Меньшая сторона нормальной картинки статьи, px. */
     private const val MIN_IMAGE_SIDE = 100
 
-    private fun srcOf(img: Element): String? {
-        for (name in listOf("src", "data-src", "data-original", "data-lazy-src", "data-url")) {
-            val v = img.attr(name).trim()
-            if (v.isNotEmpty() && !v.startsWith("data:", ignoreCase = true)) return v
-        }
-        val srcset = img.attr("srcset").trim()
-        if (srcset.isNotEmpty()) {
-            return srcset.split(',').firstOrNull()?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() }
-        }
-        return null
-    }
+    private fun srcOf(img: Element): String? = ArticleBlocks.pickImageSrc(img)
 
     private fun dimension(el: Element, name: String): Int? {
         sizeOf(el.attr(name))?.let { return it }

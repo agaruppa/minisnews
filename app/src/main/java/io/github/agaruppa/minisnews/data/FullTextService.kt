@@ -52,8 +52,26 @@ class FullTextService(
             when (val page = fetcher.fetch(url)) {
                 is PageFetcher.Result.Failure -> Outcome.Failure(page.message)
                 is PageFetcher.Result.Ok -> {
-                    val extracted = ArticleExtractor.extract(page.html, page.finalUrl, options)
-                        ?: return@withContext Outcome.Failure("Не удалось выделить текст статьи")
+                    var extracted = ArticleExtractor.extract(page.html, page.finalUrl, options)
+                    // Если 200-OK страница оказалась пустой SPA, пробуем официальную AMP-версию,
+                    // объявленную самим издателем в `<link rel="amphtml">`.
+                    if (extracted == null || extracted.contentText.length < MIN_CHARS) {
+                        val ampUrl = ArticleExtractor.ampUrlOf(page.html, page.finalUrl)
+                        if (ampUrl != null) {
+                            val ampPage = fetcher.fetch(ampUrl)
+                            if (ampPage is PageFetcher.Result.Ok) {
+                                val ampExtracted = ArticleExtractor.extract(ampPage.html, ampPage.finalUrl, options)
+                                if (ampExtracted != null &&
+                                    ampExtracted.contentText.length > (extracted?.contentText?.length ?: 0)
+                                ) {
+                                    extracted = ampExtracted
+                                }
+                            }
+                        }
+                    }
+                    if (extracted == null) {
+                        return@withContext Outcome.Failure("Не удалось выделить текст статьи")
+                    }
                     if (extracted.contentText.length < MIN_CHARS) {
                         return@withContext Outcome.Failure("На странице не нашлось текста статьи")
                     }

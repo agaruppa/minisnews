@@ -133,14 +133,23 @@ class ReaderState(
             val feed = repo.feed(article.feedId)
             val body = repo.body(articleId)
             val html = body?.contentHtml?.takeIf { it.isNotBlank() }
-            val source = html ?: article.summary
             val blocks = withContext(Dispatchers.Default) {
-                ArticleBlocks.fromHtml(source, article.url)
+                if (html != null) {
+                    ArticleBlocks.fromHtml(html, article.url)
+                } else {
+                    ArticleBlocks.fromPlainText(article.summary)
+                }
             }
             val prefs = settings.current()
             val bodyTextLen = body?.contentText?.length ?: 0
             val effectivelyLoaded = article.contentLoaded &&
                 (article.cleanedAt != null || bodyTextLen >= FeedRepository.MIN_FULL_CONTENT_CHARS)
+            val plainFallback = if (blocks.isEmpty()) {
+                body?.contentText?.takeIf { it.isNotBlank() }
+                    ?: article.summary?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
             _ui.value = ReaderUi(
                 loading = false,
                 found = true,
@@ -152,7 +161,7 @@ class ReaderState(
                 isStarred = article.isStarred,
                 isRead = article.isRead,
                 blocks = blocks,
-                plainFallback = body?.contentText?.takeIf { blocks.isEmpty() && it.isNotBlank() },
+                plainFallback = plainFallback,
                 contentLoaded = effectivelyLoaded,
                 canLoadFullText = !effectivelyLoaded && !article.url.isNullOrBlank(),
                 fontMode = prefs.readerFont,
@@ -255,14 +264,24 @@ class ReaderState(
         val body = repo.body(articleId)
         val html = body?.contentHtml?.takeIf { it.isNotBlank() }
         val blocks = withContext(Dispatchers.Default) {
-            ArticleBlocks.fromHtml(html ?: article.summary, article.url)
+            if (html != null) {
+                ArticleBlocks.fromHtml(html, article.url)
+            } else {
+                ArticleBlocks.fromPlainText(article.summary)
+            }
+        }
+        val plainFallback = if (blocks.isEmpty()) {
+            body?.contentText?.takeIf { it.isNotBlank() }
+                ?: article.summary?.takeIf { it.isNotBlank() }
+        } else {
+            null
         }
         _ui.update {
             it.copy(
                 contentLoaded = article.contentLoaded,
                 canLoadFullText = !article.contentLoaded && !article.url.isNullOrBlank(),
                 blocks = blocks,
-                plainFallback = body?.contentText?.takeIf { blocks.isEmpty() && it.isNotBlank() },
+                plainFallback = plainFallback,
                 showTranslation = if (switchToOriginal) false else it.showTranslation,
             )
         }
