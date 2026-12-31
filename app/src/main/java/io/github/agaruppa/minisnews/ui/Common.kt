@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.MaterialTheme
@@ -202,7 +203,12 @@ fun ArticleRow(
 
 /** Короткая подпись источника капсом для журнальной сетки: домен (без www.) или название канала. */
 fun sourceHostLabel(feedTitle: String?, feedUrl: String, articleUrl: String? = null): String {
-    val host = extractHost(feedUrl) ?: articleUrl?.let(::extractHost)
+    val isTrackedVirtual = feedUrl.startsWith("minis-topic://")
+    val host = if (isTrackedVirtual) {
+        articleUrl?.let(::extractHost)
+    } else {
+        extractHost(feedUrl) ?: articleUrl?.let(::extractHost)
+    }
     val raw = host ?: feedTitle?.takeIf { it.isNotBlank() } ?: feedUrl
     return raw.uppercase(Locale.ROOT)
 }
@@ -226,6 +232,7 @@ fun ArticleHero(
     onToggleStar: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onShare: () -> Unit,
+    onTrackTopic: (() -> Unit)? = null,
     showTranslated: Boolean = false,
     cardSize: String = CardSizes.MEDIUM,
     cornerRadiusDp: Int = 16,
@@ -262,6 +269,7 @@ fun ArticleHero(
             onToggleStar = onToggleStar,
             onOpenInBrowser = onOpenInBrowser,
             onShare = onShare,
+            onTrackTopic = onTrackTopic,
         )
     }
 }
@@ -275,6 +283,7 @@ fun ArticleGridTile(
     onToggleStar: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onShare: () -> Unit,
+    onTrackTopic: (() -> Unit)? = null,
     showTranslated: Boolean = false,
     cornerRadiusDp: Int = 16,
     shortenTitles: Boolean = false,
@@ -304,6 +313,7 @@ fun ArticleGridTile(
             onToggleStar = onToggleStar,
             onOpenInBrowser = onOpenInBrowser,
             onShare = onShare,
+            onTrackTopic = onTrackTopic,
         )
     }
 }
@@ -317,6 +327,7 @@ private fun ArticleQuickMenu(
     onToggleStar: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onShare: () -> Unit,
+    onTrackTopic: (() -> Unit)? = null,
 ) {
     if (!expanded) return
     val actions = buildList {
@@ -334,6 +345,16 @@ private fun ArticleQuickMenu(
                 onClick = onToggleStar,
             )
         )
+        if (onTrackTopic != null && !card.feedUrl.startsWith("minis-topic://")) {
+            add(
+                SheetAction(
+                    title = "Отслеживать сюжет",
+                    subtitle = "Ежедневный поиск обновлений и хроника фактов",
+                    icon = Icons.Default.Notifications,
+                    onClick = onTrackTopic,
+                )
+            )
+        }
         if (!card.url.isNullOrBlank()) {
             add(
                 SheetAction(

@@ -18,6 +18,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
+import io.github.agaruppa.minisnews.data.TrackingNavTarget
+import io.github.agaruppa.minisnews.refresh.TrackingNotifier
 import io.github.agaruppa.minisnews.theme.ThemeRules
 import io.github.agaruppa.minisnews.ui.theme.MinisNewsTheme
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +67,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { startDark },
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { startDark },
         )
+        handleTrackingIntent(app, intent)
         handleOpmlIntent(app, intent)
         setContent {
             val palette by app.themeRepository.palette.collectAsStateWithLifecycle()
@@ -114,7 +117,22 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleOpmlIntent(application as App, intent)
+        val app = application as App
+        handleTrackingIntent(app, intent)
+        handleOpmlIntent(app, intent)
+    }
+
+    private fun handleTrackingIntent(app: App, intent: Intent?) {
+        if (intent == null) return
+        val feedId = intent.getLongExtra(TrackingNotifier.EXTRA_OPEN_TRACKED_FEED_ID, -1L)
+        val openFolder = intent.getBooleanExtra(TrackingNotifier.EXTRA_OPEN_TRACKED_FOLDER, false)
+        if (feedId > 0L) {
+            intent.removeExtra(TrackingNotifier.EXTRA_OPEN_TRACKED_FEED_ID)
+            app.pendingTrackingNav.value = TrackingNavTarget.Topic(feedId)
+        } else if (openFolder) {
+            intent.removeExtra(TrackingNotifier.EXTRA_OPEN_TRACKED_FOLDER)
+            app.pendingTrackingNav.value = TrackingNavTarget.Folder
+        }
     }
 
     /**

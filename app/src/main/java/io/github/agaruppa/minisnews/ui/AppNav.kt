@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.AppSettings
+import io.github.agaruppa.minisnews.data.TrackingNavTarget
 import io.github.agaruppa.minisnews.data.settings.SettingSection
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
 import kotlinx.coroutines.flow.collectLatest
@@ -103,6 +104,7 @@ fun AppNav(app: App) {
             refreshManager = app.refreshManager,
             translationEngine = app.translationEngine,
             scope = app.appScope,
+            trackedTopicsRepo = app.trackedTopics,
         )
     }
     // Позиция прокрутки журнала живёт здесь, а не в JournalScreen: переключение вкладок
@@ -118,6 +120,21 @@ fun AppNav(app: App) {
             if (text != null) {
                 snackbar.showSnackbar(text)
                 app.uiMessages.value = null
+            }
+        }
+    }
+
+    // Переход из пуш-уведомления в папку «Отслеживаемые» или конкретную тему.
+    LaunchedEffect(Unit) {
+        app.pendingTrackingNav.collectLatest { target ->
+            if (target != null) {
+                when (target) {
+                    TrackingNavTarget.Folder -> journalState.selectTrackedFolder()
+                    is TrackingNavTarget.Topic -> journalState.selectTrackedTopic(target.feedId)
+                }
+                stack = listOf(Screen.Journal)
+                journalListState.scrollToItem(0)
+                app.pendingTrackingNav.value = null
             }
         }
     }

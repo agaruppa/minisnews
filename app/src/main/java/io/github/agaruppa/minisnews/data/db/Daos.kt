@@ -43,10 +43,10 @@ interface FolderDao {
 
 @Dao
 interface FeedDao {
-    @Query("SELECT * FROM feeds ORDER BY position, title")
+    @Query("SELECT * FROM feeds WHERE url NOT LIKE 'minis-topic://%' ORDER BY position, title")
     fun observeAll(): Flow<List<FeedEntity>>
 
-    @Query("SELECT * FROM feeds ORDER BY position, title")
+    @Query("SELECT * FROM feeds WHERE url NOT LIKE 'minis-topic://%' ORDER BY position, title")
     suspend fun getAll(): List<FeedEntity>
 
     @Query("SELECT * FROM feeds WHERE id = :id")
@@ -55,7 +55,7 @@ interface FeedDao {
     @Query("SELECT id FROM feeds WHERE url = :url")
     suspend fun idByUrl(url: String): Long?
 
-    @Query("SELECT COUNT(*) FROM feeds")
+    @Query("SELECT COUNT(*) FROM feeds WHERE url NOT LIKE 'minis-topic://%'")
     suspend fun count(): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -67,8 +67,8 @@ interface FeedDao {
     @Query("DELETE FROM feeds WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    /** «Удалить все подписки» (5.1). */
-    @Query("DELETE FROM feeds")
+    /** «Удалить все подписки» (5.1) — удаляет обычные подписки, не трогая отслеживаемые сюжеты. */
+    @Query("DELETE FROM feeds WHERE url NOT LIKE 'minis-topic://%'")
     suspend fun deleteAll()
 
     /**
@@ -183,6 +183,10 @@ interface ArticleDao {
           AND (:feedId IS NULL OR a.feed_id = :feedId)
           AND (:folderId IS NULL OR f.folder_id = :folderId)
           AND (
+              (:trackedOnly = 1 AND f.url LIKE 'minis-topic://%')
+              OR (:trackedOnly = 0 AND (:feedId IS NOT NULL OR f.url NOT LIKE 'minis-topic://%'))
+          )
+          AND (
               :ignoreQuota = 1
               OR f.daily_quota <= 0
               OR a.is_starred = 1
@@ -198,6 +202,7 @@ interface ArticleDao {
               ) < f.daily_quota
           )
         ORDER BY
+          CASE WHEN a.guid = 'chronicle' THEN 0 ELSE 1 END ASC,
           CASE WHEN :sort = 'oldest' THEN a.published_at END ASC,
           CASE WHEN :sort = 'feed' THEN f.title END ASC,
           CASE WHEN :sort = 'feed' THEN a.published_at END DESC,
@@ -215,18 +220,24 @@ interface ArticleDao {
         sort: String,
         hasRetained: Boolean,
         retainedIds: List<Long>,
+        trackedOnly: Boolean,
     ): Flow<List<ArticleCard>>
 
     /** Сколько статей канала приходится на день (для счётчика квоты в подписках). */
     @Query("SELECT feed_id AS feedId, COUNT(*) AS total FROM articles WHERE published_day = :day GROUP BY feed_id")
     fun observeDayCounts(day: Int): Flow<List<FeedDayCount>>
 
-    /** Непрочитанные по каналам (счётчики в списке подписок и в панели). */
+    /** Непрочитанные по каналам (счётчики в списке подписок, в панели и у отслеживаемых тем). */
     @Query("SELECT feed_id AS feedId, COUNT(*) AS unread FROM articles WHERE is_read = 0 GROUP BY feed_id")
     fun observeUnreadByFeed(): Flow<List<FeedUnread>>
 
-    @Query("SELECT COUNT(*) FROM articles WHERE is_read = 0")
+    /** Непрочитанные только в обычных подписках (изолированы от «Отслеживаемых»). */
+    @Query("SELECT COUNT(*) FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE a.is_read = 0 AND f.url NOT LIKE 'minis-topic://%'")
     fun observeUnreadTotal(): Flow<Int>
+
+    /** Непрочитанные только в папке «Отслеживаемые». */
+    @Query("SELECT COUNT(*) FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE a.is_read = 0 AND f.url LIKE 'minis-topic://%'")
+    fun observeTrackedUnreadTotal(): Flow<Int>
 
     /** Пакетная отметка «прочитано» (для отметки при прокрутке). */
     @Query("UPDATE articles SET is_read = 1, read_at = :at WHERE id IN (:ids) AND is_read = 0")
@@ -239,14 +250,23 @@ interface ArticleDao {
     /** Список непрочитанных ID в текущем фильтре (для Undo перед «Прочитать всё»). */
     @Query(
         """
-        SELECT id FROM articles
-        WHERE is_read = 0
-          AND (:feedId IS NULL OR feed_id = :feedId)
-          AND (:folderId IS NULL OR feed_id IN (SELECT id FROM feeds WHERE folder_id = :folderId))
-          AND (:starredOnly = 0 OR is_starred = 1)
+        SELECT a.id FROM articles a JOIN feeds f ON f.id = a.feed_id
+        WHERE a.is_read = 0
+          AND (:feedId IS NULL OR a.feed_id = :feedId)
+          AND (:folderId IS NULL OR f.folder_id = :folderId)
+          AND (:starredOnly = 0 OR a.is_starred = 1)
+          AND (
+              (:trackedOnly = 1 AND f.url LIKE 'minis-topic://%')
+              OR (:trackedOnly = 0 AND (:feedId IS NOT NULL OR f.url NOT LIKE 'minis-topic://%'))
+          )
         """
     )
-    suspend fun unreadIdsForScope(feedId: Long?, folderId: Long?, starredOnly: Boolean): List<Long>
+    suspend fun unreadIdsForScope(
+        feedId: Long?,
+        folderId: Long?,
+        starredOnly: Boolean,
+        trackedOnly: Boolean,
+    ): List<Long>
 
     /** «Прочитать всё» в текущем фильтре. */
     @Query(
@@ -256,16 +276,27 @@ interface ArticleDao {
           AND (:feedId IS NULL OR feed_id = :feedId)
           AND (:folderId IS NULL OR feed_id IN (SELECT id FROM feeds WHERE folder_id = :folderId))
           AND (:starredOnly = 0 OR is_starred = 1)
+          AND (
+              (:trackedOnly = 1 AND feed_id IN (SELECT id FROM feeds WHERE url LIKE 'minis-topic://%'))
+              OR (:trackedOnly = 0 AND (:feedId IS NOT NULL OR feed_id IN (SELECT id FROM feeds WHERE url NOT LIKE 'minis-topic://%')))
+          )
         """
     )
-    suspend fun markAllRead(at: Long, feedId: Long?, folderId: Long?, starredOnly: Boolean): Int
+    suspend fun markAllRead(
+        at: Long,
+        feedId: Long?,
+        folderId: Long?,
+        starredOnly: Boolean,
+        trackedOnly: Boolean,
+    ): Int
 
-    /** Удаление старых статей (очистка кэша): звёзды и, по настройке, непрочитанные не трогаем. */
+    /** Удаление старых статей (очистка кэша): звёзды, хроники сюжетов и, по настройке, непрочитанные не трогаем. */
     @Query(
         """
         DELETE FROM articles
         WHERE published_at < :cutoff
           AND is_starred = 0
+          AND guid != 'chronicle'
           AND (:keepUnread = 0 OR is_read = 1)
         """
     )
@@ -277,10 +308,35 @@ interface ArticleDao {
         SELECT id FROM articles
         WHERE published_at < :cutoff
           AND is_starred = 0
+          AND guid != 'chronicle'
           AND (:keepUnread = 0 OR is_read = 1)
         """
     )
     suspend fun idsOlderThan(cutoff: Long, keepUnread: Boolean): List<Long>
+
+    /** Обновление живой статьи «Хроника сюжета» при добавлении новых фактов. */
+    @Query(
+        """
+        UPDATE articles
+        SET title = :title,
+            summary = :summary,
+            published_at = :publishedAt,
+            published_day = :publishedDay,
+            is_read = CASE WHEN :markUnread = 1 THEN 0 ELSE is_read END,
+            translated_title = :title,
+            translated_lang = :lang
+        WHERE id = :id
+        """
+    )
+    suspend fun updateChronicle(
+        id: Long,
+        title: String,
+        summary: String,
+        publishedAt: Long,
+        publishedDay: Int,
+        markUnread: Boolean,
+        lang: String,
+    )
 
     /** Заголовок статьи (заполняется со страницы, если в ленте его не было). */
     @Query("UPDATE articles SET title = :title WHERE id = :id")
@@ -336,11 +392,12 @@ interface ArticleDao {
 
     // --- суточная квота канала (4.2) ---
 
-    /** Статьи без перевода тела — для фонового прохода после обновления (5.6). */
+    /** Статьи без перевода тела — для фонового прохода после обновления (5.6). Хроники сюжетов пропускаем. */
     @Query(
         """
         SELECT * FROM articles
-        WHERE id NOT IN (SELECT article_id FROM article_bodies WHERE translated_html IS NOT NULL)
+        WHERE guid != 'chronicle'
+          AND id NOT IN (SELECT article_id FROM article_bodies WHERE translated_html IS NOT NULL)
         ORDER BY published_at DESC LIMIT :limit
         """
     )
@@ -350,7 +407,8 @@ interface ArticleDao {
     @Query(
         """
         SELECT * FROM articles
-        WHERE title IS NOT NULL AND title != ''
+        WHERE guid != 'chronicle'
+          AND title IS NOT NULL AND title != ''
           AND (translated_title IS NULL OR translated_lang IS NULL OR translated_lang != :lang)
         ORDER BY published_at DESC LIMIT :limit
         """
@@ -447,6 +505,54 @@ interface SavedSearchDao {
     /** Следующая позиция в списке: в конец, без дыр. */
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM saved_searches")
     suspend fun nextPosition(): Int
+}
+
+/** Отслеживаемые новостные сюжеты (версия 3). */
+@Dao
+interface TrackedTopicDao {
+    @Query(
+        """
+        SELECT * FROM tracked_topics
+        ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END ASC,
+                 COALESCE(last_new_at, created_at) DESC,
+                 id DESC
+        """
+    )
+    fun observeAll(): Flow<List<TrackedTopicEntity>>
+
+    @Query(
+        """
+        SELECT * FROM tracked_topics
+        ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END ASC,
+                 COALESCE(last_new_at, created_at) DESC,
+                 id DESC
+        """
+    )
+    suspend fun getAll(): List<TrackedTopicEntity>
+
+    @Query("SELECT * FROM tracked_topics WHERE status = 'active' ORDER BY created_at DESC")
+    suspend fun getActive(): List<TrackedTopicEntity>
+
+    @Query("SELECT * FROM tracked_topics WHERE id = :id")
+    suspend fun getById(id: Long): TrackedTopicEntity?
+
+    @Query("SELECT * FROM tracked_topics WHERE feed_id = :feedId")
+    suspend fun getByFeedId(feedId: Long): TrackedTopicEntity?
+
+    @Query("SELECT * FROM tracked_topics WHERE chronicle_article_id = :articleId")
+    suspend fun getByChronicleArticleId(articleId: Long): TrackedTopicEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(topic: TrackedTopicEntity): Long
+
+    @Update
+    suspend fun update(topic: TrackedTopicEntity)
+
+    @Query("DELETE FROM tracked_topics WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("SELECT COUNT(*) FROM tracked_topics WHERE status = 'active'")
+    suspend fun countActive(): Int
 }
 
 /** Служебные запросы схемы (используются в тестах и обслуживании). */

@@ -99,6 +99,21 @@ class SettingsRegistryTest {
         Setting.AUTO_DELETE_DAYS to { s: AppSettings -> s.autoDeleteDays },
         Setting.AUTO_DELETE_UNREAD to { s: AppSettings -> s.autoDeleteUnread },
         Setting.AUTO_DELETE_ON_REFRESH to { s: AppSettings -> s.autoDeleteOnRefresh },
+        // Отслеживаемые сюжеты
+        Setting.TRACK_CHECK_INTERVAL_HOURS to { s: AppSettings -> s.trackCheckIntervalHours },
+        Setting.TRACK_MAX_ARTICLES to { s: AppSettings -> s.trackMaxArticles },
+        Setting.TRACK_DEFAULT_DAYS to { s: AppSettings -> s.trackDefaultDays },
+        Setting.TRACK_QUIET_PAUSE_DAYS to { s: AppSettings -> s.trackQuietPauseDays },
+        Setting.TRACK_WIFI_ONLY to { s: AppSettings -> s.trackWifiOnly },
+        Setting.TRACK_SOURCE_BING to { s: AppSettings -> s.trackSourceBing },
+        Setting.TRACK_SOURCE_GOOGLE to { s: AppSettings -> s.trackSourceGoogle },
+        Setting.TRACK_SOURCE_LOCAL_RSS to { s: AppSettings -> s.trackSourceLocalRss },
+        Setting.TRACK_SEARCH_LANG to { s: AppSettings -> s.trackSearchLang },
+        Setting.TRACK_TRANSLATE_FINAL to { s: AppSettings -> s.trackTranslateFinal },
+        Setting.TRACK_CHRONICLE_ENABLED to { s: AppSettings -> s.trackChronicleEnabled },
+        Setting.TRACK_CHRONICLE_STYLE to { s: AppSettings -> s.trackChronicleStyle },
+        Setting.TRACK_NOTIFY_ENABLED to { s: AppSettings -> s.trackNotifyEnabled },
+        Setting.TRACK_NOTIFY_WINDOW to { s: AppSettings -> s.trackNotifyWindow },
     )
 
     private fun sample(setting: Setting): Any = when (setting.type) {

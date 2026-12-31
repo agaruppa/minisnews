@@ -122,6 +122,22 @@ data class AppSettings(
     val cleanArticles: Boolean = true,
     /** Показывать переведённые заголовки в списке статей. */
     val translateTitles: Boolean = true,
+
+    // --- отслеживаемые сюжеты ---
+    val trackCheckIntervalHours: Int = 24,
+    val trackMaxArticles: Int = 1,
+    val trackDefaultDays: Int = 14,
+    val trackQuietPauseDays: Int = 7,
+    val trackWifiOnly: Boolean = false,
+    val trackSourceBing: Boolean = true,
+    val trackSourceGoogle: Boolean = true,
+    val trackSourceLocalRss: Boolean = true,
+    val trackSearchLang: String = "both",
+    val trackTranslateFinal: Boolean = true,
+    val trackChronicleEnabled: Boolean = true,
+    val trackChronicleStyle: String = "bullets",
+    val trackNotifyEnabled: Boolean = true,
+    val trackNotifyWindow: String = "day",
 ) {
     companion object {
         /** Снимок DataStore → настройки. Значения по умолчанию берутся из реестра [Setting]. */
@@ -177,6 +193,20 @@ data class AppSettings(
             translateScope = p.string(Setting.TRANSLATE_SCOPE),
             cleanArticles = p.bool(Setting.CLEAN_ARTICLES),
             translateTitles = p.bool(Setting.TRANSLATE_TITLES),
+            trackCheckIntervalHours = p.int(Setting.TRACK_CHECK_INTERVAL_HOURS),
+            trackMaxArticles = p.int(Setting.TRACK_MAX_ARTICLES),
+            trackDefaultDays = p.int(Setting.TRACK_DEFAULT_DAYS),
+            trackQuietPauseDays = p.int(Setting.TRACK_QUIET_PAUSE_DAYS),
+            trackWifiOnly = p.bool(Setting.TRACK_WIFI_ONLY),
+            trackSourceBing = p.bool(Setting.TRACK_SOURCE_BING),
+            trackSourceGoogle = p.bool(Setting.TRACK_SOURCE_GOOGLE),
+            trackSourceLocalRss = p.bool(Setting.TRACK_SOURCE_LOCAL_RSS),
+            trackSearchLang = p.string(Setting.TRACK_SEARCH_LANG),
+            trackTranslateFinal = p.bool(Setting.TRACK_TRANSLATE_FINAL),
+            trackChronicleEnabled = p.bool(Setting.TRACK_CHRONICLE_ENABLED),
+            trackChronicleStyle = p.string(Setting.TRACK_CHRONICLE_STYLE),
+            trackNotifyEnabled = p.bool(Setting.TRACK_NOTIFY_ENABLED),
+            trackNotifyWindow = p.string(Setting.TRACK_NOTIFY_WINDOW),
         )
     }
 }
@@ -348,6 +378,54 @@ class SettingsRepository(private val context: Context) {
     suspend fun setCleanArticles(enabled: Boolean) = put(Setting.CLEAN_ARTICLES, enabled)
 
     suspend fun setTranslateTitles(enabled: Boolean) = put(Setting.TRANSLATE_TITLES, enabled)
+
+    // --- отслеживаемые сюжеты ---
+
+    suspend fun setTrackCheckIntervalHours(hours: Int) = put(Setting.TRACK_CHECK_INTERVAL_HOURS, hours.coerceIn(6, 72))
+
+    suspend fun setTrackMaxArticles(count: Int) = put(Setting.TRACK_MAX_ARTICLES, count.coerceIn(1, 3))
+
+    suspend fun setTrackDefaultDays(days: Int) = put(Setting.TRACK_DEFAULT_DAYS, days.coerceAtLeast(0))
+
+    suspend fun setTrackQuietPauseDays(days: Int) = put(Setting.TRACK_QUIET_PAUSE_DAYS, days.coerceAtLeast(0))
+
+    suspend fun setTrackWifiOnly(enabled: Boolean) = put(Setting.TRACK_WIFI_ONLY, enabled)
+
+    suspend fun setTrackSourceBing(enabled: Boolean) = put(Setting.TRACK_SOURCE_BING, enabled)
+
+    suspend fun setTrackSourceGoogle(enabled: Boolean) = put(Setting.TRACK_SOURCE_GOOGLE, enabled)
+
+    suspend fun setTrackSourceLocalRss(enabled: Boolean) = put(Setting.TRACK_SOURCE_LOCAL_RSS, enabled)
+
+    suspend fun setTrackSearchLang(lang: String) = put(Setting.TRACK_SEARCH_LANG, lang)
+
+    suspend fun setTrackTranslateFinal(enabled: Boolean) = put(Setting.TRACK_TRANSLATE_FINAL, enabled)
+
+    suspend fun setTrackChronicleEnabled(enabled: Boolean) = put(Setting.TRACK_CHRONICLE_ENABLED, enabled)
+
+    suspend fun setTrackChronicleStyle(style: String) = put(Setting.TRACK_CHRONICLE_STYLE, style)
+
+    suspend fun setTrackNotifyEnabled(enabled: Boolean) = put(Setting.TRACK_NOTIFY_ENABLED, enabled)
+
+    suspend fun setTrackNotifyWindow(window: String) = put(Setting.TRACK_NOTIFY_WINDOW, window)
+
+    suspend fun trackLastCheckAt(): Long = store.read().long(Setting.TRACK_LAST_CHECK_AT)
+
+    suspend fun setTrackLastCheckAt(at: Long) = put(Setting.TRACK_LAST_CHECK_AT, at)
+
+    suspend fun trackLastPushAt(): Long = store.read().long(Setting.TRACK_LAST_PUSH_AT)
+
+    suspend fun setTrackLastPushAt(at: Long) = put(Setting.TRACK_LAST_PUSH_AT, at)
+
+    suspend fun trackLastReport(): String? =
+        store.read().string(Setting.TRACK_LAST_REPORT).takeIf { it.isNotBlank() }
+
+    suspend fun setTrackLastReport(text: String?) {
+        store.edit { p ->
+            if (text.isNullOrBlank()) p.remove(SettingKeys.string(Setting.TRACK_LAST_REPORT))
+            else p.write(Setting.TRACK_LAST_REPORT, text)
+        }
+    }
 
     /** Расход символов за день; при смене дня счётчик обнуляется на чтении. */
     suspend fun translationUsage(day: Int): TranslationUsage {

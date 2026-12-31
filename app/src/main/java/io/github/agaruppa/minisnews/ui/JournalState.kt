@@ -5,6 +5,8 @@ import io.github.agaruppa.minisnews.ai.TranslationEngine
 import io.github.agaruppa.minisnews.data.AppSettings
 import io.github.agaruppa.minisnews.data.FeedRepository
 import io.github.agaruppa.minisnews.data.SettingsRepository
+import io.github.agaruppa.minisnews.data.TrackedTopic
+import io.github.agaruppa.minisnews.data.TrackedTopicRepository
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.data.db.FeedUnread
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -40,6 +43,7 @@ data class JournalQuery(
     val filter: JournalFilter = JournalFilter.ALL,
     val folderId: Long? = null,
     val feedId: Long? = null,
+    val trackedOnly: Boolean = false,
     val limit: Int = JournalState.PAGE,
 )
 
@@ -56,6 +60,7 @@ class JournalState(
     private val refreshManager: RefreshManager,
     private val translationEngine: TranslationEngine,
     private val scope: CoroutineScope,
+    private val trackedTopicsRepo: TrackedTopicRepository? = null,
 ) {
 
     private val _query = MutableStateFlow(JournalQuery())
@@ -112,6 +117,7 @@ class JournalState(
                 limit = q.limit,
                 sort = sort,
                 retainedIds = retained,
+                trackedOnly = q.trackedOnly,
             )
         }
         .onEach { _articlesLoaded.value = true }
@@ -139,6 +145,12 @@ class JournalState(
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val unreadTotal: StateFlow<Int> = repo.unreadTotal
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val trackedTopics: StateFlow<List<TrackedTopic>> = (trackedTopicsRepo?.topics ?: flowOf(emptyList()))
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val trackedUnreadTotal: StateFlow<Int> = (trackedTopicsRepo?.trackedUnreadTotal ?: repo.trackedUnreadTotal)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val refresh: StateFlow<RefreshState> = refreshManager.state
@@ -176,15 +188,19 @@ class JournalState(
     val selectionGuard: StateFlow<Unit> = combine(
         repo.feeds,
         repo.folders,
-    ) { list, folders -> list to folders }
-        .onEach { (list, folders) ->
+        trackedTopics,
+    ) { list, folders, topics -> Triple(list, folders, topics) }
+        .onEach { (list, folders, topics) ->
             val feedId = _query.value.feedId
-            if (feedId != null && list.none { it.id == feedId }) {
+            if (feedId != null && list.none { it.id == feedId } && topics.none { it.feedId == feedId }) {
                 _query.update { it.copy(feedId = null, limit = PAGE) }
             }
             val folderId = _query.value.folderId
             if (folderId != null && folders.none { it.id == folderId }) {
                 _query.update { it.copy(folderId = null, limit = PAGE) }
+            }
+            if (_query.value.trackedOnly && topics.isEmpty()) {
+                _query.update { it.copy(trackedOnly = false, limit = PAGE) }
             }
         }
         .map { Unit }
@@ -197,12 +213,24 @@ class JournalState(
 
     fun selectFeed(feedId: Long?) {
         clearSessionRead()
-        _query.update { it.copy(feedId = feedId, folderId = null, limit = PAGE) }
+        _query.update { it.copy(feedId = feedId, folderId = null, trackedOnly = false, limit = PAGE) }
     }
 
     fun selectFolder(folderId: Long?) {
         clearSessionRead()
-        _query.update { it.copy(folderId = folderId, feedId = null, limit = PAGE) }
+        _query.update { it.copy(folderId = folderId, feedId = null, trackedOnly = false, limit = PAGE) }
+    }
+
+    /** Открыть временную папку «Отслеживаемые» (все отслеживаемые сюжеты). */
+    fun selectTrackedFolder() {
+        clearSessionRead()
+        _query.update { it.copy(filter = JournalFilter.ALL, feedId = null, folderId = null, trackedOnly = true, limit = PAGE) }
+    }
+
+    /** Открыть конкретный отслеживаемый сюжет по его виртуальному `feedId`. */
+    fun selectTrackedTopic(feedId: Long) {
+        clearSessionRead()
+        _query.update { it.copy(filter = JournalFilter.ALL, feedId = feedId, folderId = null, trackedOnly = false, limit = PAGE) }
     }
 
     /** Скрыть прочитанные статьи текущей сессии в фильтре «Непрочитанные». */
@@ -394,6 +422,7 @@ class JournalState(
                 feedId = q.feedId,
                 folderId = q.folderId,
                 starredOnly = q.filter == JournalFilter.STARRED,
+                trackedOnly = q.trackedOnly,
             )
             onDone(marked)
         }

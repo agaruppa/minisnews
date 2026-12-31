@@ -43,6 +43,8 @@ class FeedRepository(private val db: AppDatabase) {
 
     val unreadTotal: Flow<Int> = articleDao.observeUnreadTotal()
 
+    val trackedUnreadTotal: Flow<Int> = articleDao.observeTrackedUnreadTotal()
+
     suspend fun feedList(): List<FeedEntity> = feedDao.getAll()
 
     suspend fun feed(id: Long): FeedEntity? = feedDao.getById(id)
@@ -238,6 +240,7 @@ class FeedRepository(private val db: AppDatabase) {
         /** Сортировка списка (5.2): newest — новые сверху, oldest — старые сверху, feed — по каналу. */
         sort: String = SORT_NEWEST,
         retainedIds: Collection<Long> = emptyList(),
+        trackedOnly: Boolean = false,
     ): Flow<List<ArticleCard>> {
         val safeRetained = if (unreadOnly && retainedIds.isNotEmpty()) {
             retainedIds.distinct().takeLast(MAX_RETAINED_BIND)
@@ -254,6 +257,7 @@ class FeedRepository(private val db: AppDatabase) {
             sort = sort,
             hasRetained = safeRetained.isNotEmpty(),
             retainedIds = safeRetained.ifEmpty { listOf(-1L) },
+            trackedOnly = trackedOnly,
         )
     }
 
@@ -283,8 +287,12 @@ class FeedRepository(private val db: AppDatabase) {
     suspend fun setStarred(articleId: Long, starred: Boolean) =
         articleDao.setStarred(articleId, starred)
 
-    suspend fun markAllRead(feedId: Long? = null, folderId: Long? = null, starredOnly: Boolean = false): Int =
-        articleDao.markAllRead(System.currentTimeMillis(), feedId, folderId, starredOnly)
+    suspend fun markAllRead(
+        feedId: Long? = null,
+        folderId: Long? = null,
+        starredOnly: Boolean = false,
+        trackedOnly: Boolean = false,
+    ): Int = articleDao.markAllRead(System.currentTimeMillis(), feedId, folderId, starredOnly, trackedOnly)
 
     /**
      * «Прочитать всё» с возвратом ID реально отмеченных статей одной транзакцией —
@@ -294,12 +302,13 @@ class FeedRepository(private val db: AppDatabase) {
         feedId: Long? = null,
         folderId: Long? = null,
         starredOnly: Boolean = false,
+        trackedOnly: Boolean = false,
     ): List<Long> {
         var ids: List<Long> = emptyList()
         db.withTransaction {
-            ids = articleDao.unreadIdsForScope(feedId, folderId, starredOnly)
+            ids = articleDao.unreadIdsForScope(feedId, folderId, starredOnly, trackedOnly)
             if (ids.isNotEmpty()) {
-                articleDao.markAllRead(System.currentTimeMillis(), feedId, folderId, starredOnly)
+                articleDao.markAllRead(System.currentTimeMillis(), feedId, folderId, starredOnly, trackedOnly)
             }
         }
         return ids

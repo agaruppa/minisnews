@@ -161,6 +161,59 @@ data class SavedSearchEntity(
     @ColumnInfo(name = "position") val position: Int = 0,
 )
 
+/**
+ * Отслеживаемый новостной сюжет (версия 3, `MIGRATION_2_3`).
+ * Каждая тема связана с виртуальным каналом (`feeds.url = minis-topic://<uuid>`),
+ * изолированным от основной ленты подписок и отображаемым во временной папке «Отслеживаемые».
+ */
+@Entity(
+    tableName = "tracked_topics",
+    foreignKeys = [
+        ForeignKey(
+            entity = FeedEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["feed_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["feed_id"], unique = true, name = "idx_tracked_topics_feed"),
+    ],
+)
+data class TrackedTopicEntity(
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "feed_id") val feedId: Long,
+    @ColumnInfo(name = "title") val title: String,
+    /** Основной поисковый запрос (на языке пользователя / RU). */
+    @ColumnInfo(name = "query") val query: String,
+    /** Дополнительный поисковый запрос на английском (опционально, для мировых источников). */
+    @ColumnInfo(name = "query_en") val queryEn: String? = null,
+    /** ID закреплённой живой статьи «Хроника сюжета» в `articles`. */
+    @ColumnInfo(name = "chronicle_article_id") val chronicleArticleId: Long? = null,
+    /** Актуальное краткое резюме сюжета (верхний блок хроники). */
+    @ColumnInfo(name = "chronicle_summary") val chronicleSummary: String = "",
+    /** JSON-массив датированных записей хроники. */
+    @ColumnInfo(name = "chronicle_entries_json") val chronicleEntriesJson: String = "[]",
+    /** `active` или `paused`. */
+    @ColumnInfo(name = "status") val status: String = STATUS_ACTIVE,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** null — бессрочно; иначе момент авто-остановки отслеживания. */
+    @ColumnInfo(name = "expires_at") val expiresAt: Long? = null,
+    /** Интервал проверки в часах: 12 (2 раза в день) или 24 (1 раз в день). */
+    @ColumnInfo(name = "check_interval_hours") val checkIntervalHours: Int = 24,
+    @ColumnInfo(name = "last_checked_at") val lastCheckedAt: Long? = null,
+    @ColumnInfo(name = "last_new_at") val lastNewAt: Long? = null,
+    @ColumnInfo(name = "last_note") val lastNote: String? = null,
+) {
+    companion object {
+        const val FEED_URL_PREFIX = "minis-topic://"
+        const val CHRONICLE_GUID = "chronicle"
+        const val STATUS_ACTIVE = "active"
+        const val STATUS_PAUSED = "paused"
+    }
+}
+
 /** Лёгкая проекция статьи для списков (без article_bodies) — журнал и поиск. */
 data class ArticleCard(
     val id: Long,

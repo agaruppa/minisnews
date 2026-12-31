@@ -2,6 +2,8 @@ package io.github.agaruppa.minisnews.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -125,11 +128,32 @@ fun ReaderScreen(
     val appSettings by app.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    var showTrackSheet by remember { mutableStateOf(false) }
+    var pendingSaveMarkdown by remember { mutableStateOf<String?>(null) }
     var readerChromeOpen by remember(appSettings.fullscreen) { mutableStateOf(false) }
     // Снэкбар один на приложение — состояние из AppNav (этап 3).
     val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    val createDocLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        val content = pendingSaveMarkdown
+        pendingSaveMarkdown = null
+        if (uri == null || content == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } != null
+                }.getOrDefault(false)
+            }
+            snackbar.showSnackbar(if (ok) "Сохранено на диск (.md)" else "Не удалось сохранить файл")
+        }
+    }
 
     // Автоскрытие всплывающей панели читалки при прокрутке вниз в полноэкранном режиме
     // (через snapshotFlow — без рекомпозиции экрана на каждый пиксель прокрутки).
@@ -223,6 +247,32 @@ fun ReaderScreen(
         }
     }
 
+    fun saveMarkdownToDisk() {
+        scope.launch {
+            val chronicle = app.topicTracker.chronicleMarkdownForArticle(articleId)
+            if (chronicle != null) {
+                pendingSaveMarkdown = chronicle.second
+                createDocLauncher.launch(chronicle.first)
+                return@launch
+            }
+            val article = MarkdownArticle(
+                title = ui.title,
+                feed = ui.feedTitle,
+                author = ui.author,
+                publishedAt = ui.publishedAt,
+                url = ui.url,
+                starred = ui.isStarred,
+                blocks = if (ui.showTranslation && ui.translatedBlocks.isNotEmpty()) ui.translatedBlocks
+                else ui.blocks,
+                plain = ui.plainFallback,
+            )
+            val markdown = withContext(Dispatchers.Default) { MarkdownExport.article(article) }
+            val fileName = MarkdownExport.fileName(ui.title, ui.publishedAt)
+            pendingSaveMarkdown = markdown
+            createDocLauncher.launch(fileName)
+        }
+    }
+
     /**
      * «Поделиться в Markdown» (3.1, этап 6c): статья с YAML-front matter уходит в
      * системное меню «Поделиться» как `text/markdown`. Так работает без правок папок SAF
@@ -313,6 +363,18 @@ fun ReaderScreen(
                         icon = Icons.AutoMirrored.Filled.ArrowForward,
                         enabled = !ui.url.isNullOrBlank(),
                         onClick = { ui.url?.let { openUrl(it) } },
+                    ),
+                    SheetAction(
+                        title = "Отслеживать сюжет",
+                        subtitle = "Искать новости по этой теме и вести хронику",
+                        icon = Icons.Default.Notifications,
+                        onClick = { showTrackSheet = true },
+                    ),
+                    SheetAction(
+                        title = "Сохранить на диск (.md)",
+                        subtitle = "Сохранить статью или хронику в файл Markdown",
+                        icon = Icons.Default.Share,
+                        onClick = { saveMarkdownToDisk() },
                     ),
                     SheetAction(
                         title = "Поделиться в Markdown",
@@ -658,6 +720,20 @@ fun ReaderScreen(
                         modifier = Modifier.size(Dimensions.FloatingBarIcon),
                     )
                 }
+            }
+
+            if (showTrackSheet) {
+                TrackTopicSheet(
+                    app = app,
+                    sourceArticleId = articleId,
+                    onDismiss = { showTrackSheet = false },
+                    onSaved = { created ->
+                        showTrackSheet = false
+                        scope.launch {
+                            snackbar.showSnackbar("Сюжет «${created.title}» добавлен в «Отслеживаемые»")
+                        }
+                    },
+                )
             }
         }
     }

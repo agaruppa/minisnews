@@ -10,20 +10,28 @@ import io.github.agaruppa.minisnews.data.MaintenanceRepository
 import io.github.agaruppa.minisnews.data.MarkdownExporter
 import io.github.agaruppa.minisnews.data.SavedSearchRepository
 import io.github.agaruppa.minisnews.data.SettingsRepository
+import io.github.agaruppa.minisnews.data.TopicTrackerService
+import io.github.agaruppa.minisnews.data.TrackedTopicRepository
+import io.github.agaruppa.minisnews.data.TrackingNavTarget
+import io.github.agaruppa.minisnews.data.TrackingRunResult
 import io.github.agaruppa.minisnews.data.db.AppDatabase
 import io.github.agaruppa.minisnews.net.FeedDiscovery
 import io.github.agaruppa.minisnews.net.FeedFetcher
 import io.github.agaruppa.minisnews.net.HttpClient
 import io.github.agaruppa.minisnews.net.PageFetcher
+import io.github.agaruppa.minisnews.net.PublicNewsSearch
 import io.github.agaruppa.minisnews.parse.FeedParser
 import io.github.agaruppa.minisnews.refresh.RefreshManager
 import io.github.agaruppa.minisnews.refresh.RefreshWorker
+import io.github.agaruppa.minisnews.refresh.TrackingNotifier
+import io.github.agaruppa.minisnews.refresh.TrackingWorker
 import io.github.agaruppa.minisnews.theme.LauncherThemeReader
 import io.github.agaruppa.minisnews.theme.ThemeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -68,6 +76,13 @@ class App : Application() {
     /** Экспорт статей в Markdown в папку SAF (3.1, этап 6c). */
     lateinit var markdownExporter: MarkdownExporter
         private set
+    /** Отслеживаемые новостные сюжеты и живые хроники. */
+    lateinit var trackedTopics: TrackedTopicRepository
+        private set
+    lateinit var publicNewsSearch: PublicNewsSearch
+        private set
+    lateinit var topicTracker: TopicTrackerService
+        private set
 
     /**
      * Версия приложения для экрана «О приложении» (5.8, этап 6b): `BuildConfig` доступен
@@ -84,6 +99,9 @@ class App : Application() {
      * экрана подписок на переднем плане нет). AppNav показывает текст и гасит его.
      */
     val uiMessages = MutableStateFlow<String?>(null)
+
+    /** Отложенный переход из пуш-уведомления в папку «Отслеживаемые» или конкретную тему. */
+    val pendingTrackingNav = MutableStateFlow<TrackingNavTarget?>(null)
 
     override fun onCreate() {
         super.onCreate()
@@ -122,6 +140,17 @@ class App : Application() {
         // перевод большой статьи идёт десятки секунд.
         aiClient = AiClient(http)
         translationEngine = TranslationEngine(DataTranslationTarget(feedRepository, settings), aiClient, appScope)
+        trackedTopics = TrackedTopicRepository(database)
+        publicNewsSearch = PublicNewsSearch(http, parser)
+        topicTracker = TopicTrackerService(
+            topicRepo = trackedTopics,
+            feedRepo = feedRepository,
+            settings = settings,
+            fullTextService = fullTextService,
+            search = publicNewsSearch,
+            aiClient = aiClient,
+            translationEngine = translationEngine,
+        )
         themeRepository = ThemeRepository(this, settings, LauncherThemeReader(this), appScope)
         themeRepository.start()
 
@@ -136,5 +165,32 @@ class App : Application() {
                     runCatching { RefreshWorker.schedule(this@App, intervalMinutes, wifiOnly) }
                 }
         }
+
+        // Независимый планировщик отслеживаемых сюжетов: работает, пока есть хотя бы 1 активная тема.
+        appScope.launch {
+            combine(
+                trackedTopics.topics.map { list -> list.any { it.isActive } }.distinctUntilChanged(),
+                settings.settings.map { it.trackWifiOnly }.distinctUntilChanged(),
+            ) { hasActive, wifiOnly -> hasActive to wifiOnly }
+                .distinctUntilChanged()
+                .collect { (hasActive, wifiOnly) ->
+                    runCatching { TrackingWorker.schedule(this@App, hasActive, wifiOnly) }
+                }
+        }
+    }
+
+    /**
+     * Запуск проверки отслеживаемых сюжетов с опциональной отправкой ежедневного пуш-уведомления.
+     * При ручном запуске (`force = true`) пуш не дублируется — пользователь и так в приложении.
+     */
+    suspend fun runTrackedTopicsCheck(
+        force: Boolean = false,
+        onlyTopicId: Long? = null,
+    ): TrackingRunResult {
+        val result = topicTracker.checkAllDue(force = force, onlyTopicId = onlyTopicId)
+        if (!force && result.updatedTopics.isNotEmpty()) {
+            runCatching { TrackingNotifier.maybeNotify(this, result) }
+        }
+        return result
     }
 }

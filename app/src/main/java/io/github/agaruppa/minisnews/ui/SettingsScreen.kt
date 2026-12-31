@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -150,6 +151,7 @@ private fun orderedSettingsSections(): List<SettingSection> {
         SettingSection.GESTURES,
         SettingSection.ACCOUNT,
         SettingSection.AI,
+        SettingSection.TRACKING,
         SettingSection.MAINTENANCE,
         SettingSection.BACKUP,
         SettingSection.ABOUT,
@@ -166,6 +168,7 @@ private fun sectionIcon(section: SettingSection): ImageVector = when (section) {
     SettingSection.GESTURES -> Icons.AutoMirrored.Filled.ArrowForward
     SettingSection.DISPLAY -> Icons.Default.Settings
     SettingSection.AI -> Icons.AutoMirrored.Filled.Send
+    SettingSection.TRACKING -> Icons.Default.Notifications
     SettingSection.MAINTENANCE -> Icons.Default.Build
     SettingSection.BACKUP -> Icons.Default.Share
     SettingSection.ABOUT -> Icons.Default.Info
@@ -179,6 +182,7 @@ private fun sectionSubtitle(section: SettingSection): String? = when (section) {
     SettingSection.GESTURES -> "Свайпы в списке и читалке"
     SettingSection.DISPLAY -> "Полноэкранный режим, тема, размер текста"
     SettingSection.AI -> "Провайдер, ключ, перевод, очистка"
+    SettingSection.TRACKING -> "Публичный поиск, отбор ИИ, хроника, пуш"
     SettingSection.MAINTENANCE -> "Автоудаление, хранилище, кэш, Markdown"
     SettingSection.BACKUP -> "Экспорт и импорт настроек в JSON"
     SettingSection.ABOUT -> "Версия, лицензия, что нового"
@@ -223,6 +227,7 @@ fun SettingsSectionScreen(app: App, section: SettingSection, onBack: () -> Unit)
                 SettingSection.GESTURES -> GesturesSettingsSection(app = app, settings = settings, scope = scope)
                 SettingSection.DISPLAY -> DisplaySettingsSection(app = app, settings = settings, scope = scope)
                 SettingSection.AI -> AiSettingsSection(app = app, settings = settings, snackbar = snackbar, scope = scope)
+                SettingSection.TRACKING -> TrackingSettingsSection(app = app, settings = settings, snackbar = snackbar, scope = scope)
                 SettingSection.MAINTENANCE -> MaintenanceSection(app = app, settings = settings, snackbar = snackbar, scope = scope)
                 SettingSection.BACKUP -> BackupSection(app = app, snackbar = snackbar, scope = scope)
                 SettingSection.ABOUT -> AboutSection(app)

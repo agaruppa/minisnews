@@ -32,6 +32,10 @@ class RefreshWorker(
             withTimeoutOrNull(BACKGROUND_TRANSLATE_TIMEOUT_MS) {
                 app.translationEngine.afterRefreshSuspend()
             }
+            // Отслеживаемые сюжеты: проверяем темы, которым подошёл суточный/12-часовой интервал.
+            withTimeoutOrNull(BACKGROUND_TRACKING_TIMEOUT_MS) {
+                app.runTrackedTopicsCheck(force = false)
+            }
             Result.success()
         } catch (e: CancellationException) {
             throw e
@@ -45,6 +49,9 @@ class RefreshWorker(
 
         /** Верхний предел ожидания фонового перевода в WorkManager (90 с). */
         private const val BACKGROUND_TRANSLATE_TIMEOUT_MS = 90_000L
+
+        /** Верхний предел ожидания проверки отслеживаемых сюжетов (90 с). */
+        private const val BACKGROUND_TRACKING_TIMEOUT_MS = 90_000L
 
         /** Ставит периодическое обновление; intervalMinutes < 15 — задача снимается. */
         fun schedule(context: Context, intervalMinutes: Int, wifiOnly: Boolean) {

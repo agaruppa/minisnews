@@ -2,6 +2,8 @@ package io.github.agaruppa.minisnews.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,9 +54,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,15 +94,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.agaruppa.minisnews.App
 import io.github.agaruppa.minisnews.data.FeedRepository
+import io.github.agaruppa.minisnews.data.TrackedTopic
 import io.github.agaruppa.minisnews.data.db.ArticleCard
 import io.github.agaruppa.minisnews.data.db.FeedEntity
 import io.github.agaruppa.minisnews.data.db.FolderEntity
 import io.github.agaruppa.minisnews.refresh.RefreshScope
 import io.github.agaruppa.minisnews.ui.theme.Dimensions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class ScrollFrame(
     val scopeKey: Any?,
@@ -171,6 +179,9 @@ fun JournalScreen(
     val ui by state.uiSettings.collectAsStateWithLifecycle()
     val manuallyUnreadIds by state.manuallyUnreadIds.collectAsStateWithLifecycle()
     val retainedReadIds by state.retainedReadIds.collectAsStateWithLifecycle()
+    val trackedTopics by state.trackedTopics.collectAsStateWithLifecycle()
+    val trackedUnreadTotal by state.trackedUnreadTotal.collectAsStateWithLifecycle()
+    val trackingChecking by app.topicTracker.checking.collectAsStateWithLifecycle()
     state.selectionGuard.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -178,8 +189,9 @@ fun JournalScreen(
     val coroutines = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
-    // Раскрытые категории в боковой шторке и быстрые действия над каналом и папкой.
+    // Раскрытые категории в боковой шторке и быстрые действия над каналом, папкой и отслеживаемыми сюжетами.
     var expandedFolders by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var trackedFolderExpanded by remember { mutableStateOf(true) }
     var drawerFeedSheet by remember { mutableStateOf<FeedEntity?>(null) }
     var drawerMoveFeed by remember { mutableStateOf<FeedEntity?>(null) }
     var drawerDeleteFeed by remember { mutableStateOf<FeedEntity?>(null) }
@@ -188,6 +200,53 @@ fun JournalScreen(
     var drawerFolderSheet by remember { mutableStateOf<FolderEntity?>(null) }
     var drawerRenameFolder by remember { mutableStateOf<FolderEntity?>(null) }
     var drawerDeleteFolder by remember { mutableStateOf<FolderEntity?>(null) }
+
+    var trackSheetArticleId by remember { mutableStateOf<Long?>(null) }
+    var showNewTrackedTopicSheet by remember { mutableStateOf(false) }
+    var editingTrackedTopic by remember { mutableStateOf<TrackedTopic?>(null) }
+    var drawerTopicSheet by remember { mutableStateOf<TrackedTopic?>(null) }
+    var finishTopicSheet by remember { mutableStateOf<TrackedTopic?>(null) }
+    // Пара (markdown, topicIdToDeleteAfterSave?) для сохранения хроники на диск через SAF.
+    var pendingChronicleExport by remember { mutableStateOf<Pair<String, Long?>?>(null) }
+
+    val chronicleSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        val pending = pendingChronicleExport
+        pendingChronicleExport = null
+        if (uri == null || pending == null) return@rememberLauncherForActivityResult
+        val (markdown, deleteTopicId) = pending
+        coroutines.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } != null
+                }.getOrDefault(false)
+            }
+            if (ok && deleteTopicId != null) {
+                app.trackedTopics.deleteTopic(deleteTopicId)
+                snackbar.showSnackbar("Хроника сохранена на диск, сюжет завершён")
+            } else if (ok) {
+                snackbar.showSnackbar("Хроника сохранена на диск (.md)")
+            } else {
+                snackbar.showSnackbar("Не удалось сохранить файл")
+            }
+        }
+    }
+
+    fun exportChronicle(topic: TrackedTopic, deleteAfterSave: Boolean = false) {
+        coroutines.launch {
+            val pair = app.topicTracker.chronicleMarkdown(topic.id)
+            if (pair == null) {
+                snackbar.showSnackbar("Хроника не найдена")
+                return@launch
+            }
+            pendingChronicleExport = pair.second to (if (deleteAfterSave) topic.id else null)
+            chronicleSaveLauncher.launch(pair.first)
+        }
+    }
 
     // Полноэкранный режим: меню скрыты, нижняя капсула свёрнута в кнопку у левого края;
     // прокрутка вниз автоматически сворачивает открытые меню обратно (через snapshotFlow —
@@ -484,7 +543,13 @@ fun JournalScreen(
         }
     }
 
+    val activeTrackedTopic = remember(query.feedId, trackedTopics) {
+        query.feedId?.let { id -> trackedTopics.firstOrNull { it.feedId == id } }
+    }
+
     val screenTitle = when {
+        query.trackedOnly -> "Отслеживаемые"
+        activeTrackedTopic != null -> activeTrackedTopic.title
         query.feedId != null -> feeds.firstOrNull { it.id == query.feedId }
             ?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.url } ?: query.filter.label
         query.folderId != null -> folders.firstOrNull { it.id == query.folderId }?.name ?: query.filter.label
@@ -668,6 +733,138 @@ fun JournalScreen(
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.Gap))
+                    if (trackedTopics.isNotEmpty()) {
+                        val trackedScheme = MaterialTheme.colorScheme
+                        val isTrackedFolderSelected = query.trackedOnly
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isTrackedFolderSelected) trackedScheme.secondaryContainer else Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimensions.CardPadding, vertical = Dimensions.GapTiny),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = Dimensions.Touch)
+                                    .combinedClickable(
+                                        onClick = {
+                                            state.selectTrackedFolder()
+                                            coroutines.launch { listState.scrollToItem(0) }
+                                            coroutines.launch { drawerState.close() }
+                                        },
+                                        onLongClick = { trackedFolderExpanded = !trackedFolderExpanded },
+                                    )
+                                    .padding(start = Dimensions.GapHalf, end = Dimensions.GapHalf),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(
+                                    onClick = { trackedFolderExpanded = !trackedFolderExpanded },
+                                    modifier = Modifier.size(Dimensions.IconBadge),
+                                ) {
+                                    Icon(
+                                        imageVector = if (trackedFolderExpanded) Icons.Default.KeyboardArrowDown
+                                        else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = if (trackedFolderExpanded) "Свернуть" else "Раскрыть",
+                                        tint = if (isTrackedFolderSelected) trackedScheme.onSecondaryContainer else trackedScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                                    )
+                                }
+                                Text(
+                                    text = "Отслеживаемые",
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isTrackedFolderSelected) trackedScheme.onSecondaryContainer else trackedScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (trackedUnreadTotal > 0) {
+                                    Spacer(Modifier.width(Dimensions.GapHalf))
+                                    Text(
+                                        text = if (trackedUnreadTotal > 99) "99+" else trackedUnreadTotal.toString(),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isTrackedFolderSelected) trackedScheme.onSecondaryContainer else trackedScheme.primary,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showNewTrackedTopicSheet = true },
+                                    modifier = Modifier.size(Dimensions.IconBadge),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Новый сюжет",
+                                        tint = if (isTrackedFolderSelected) trackedScheme.onSecondaryContainer else trackedScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(Dimensions.FloatingBarIcon),
+                                    )
+                                }
+                            }
+                        }
+                        if (trackedFolderExpanded) {
+                            for (topic in trackedTopics) {
+                                val topicUnread = unreadByFeed[topic.feedId] ?: 0
+                                val isTopicSelected = query.feedId == topic.feedId
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isTopicSelected) trackedScheme.secondaryContainer else Color.Transparent,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = Dimensions.ScreenWide,
+                                            end = Dimensions.CardPadding,
+                                            top = Dimensions.GapTiny,
+                                            bottom = Dimensions.GapTiny,
+                                        ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = Dimensions.Touch)
+                                            .clip(CircleShape)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    state.selectTrackedTopic(topic.feedId)
+                                                    coroutines.launch { listState.scrollToItem(0) }
+                                                    coroutines.launch { drawerState.close() }
+                                                },
+                                                onLongClick = { drawerTopicSheet = topic },
+                                            )
+                                            .padding(horizontal = Dimensions.Screen, vertical = Dimensions.Gap),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = topic.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = if (isTopicSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            ),
+                                            color = if (isTopicSelected) trackedScheme.onSecondaryContainer
+                                            else if (topic.isActive) trackedScheme.onSurfaceVariant
+                                            else trackedScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (!topic.isActive) {
+                                            Spacer(Modifier.width(Dimensions.GapHalf))
+                                            Text(
+                                                text = "пауза",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = trackedScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            )
+                                        }
+                                        if (topicUnread > 0) {
+                                            Spacer(Modifier.width(Dimensions.Gap))
+                                            Text(
+                                                text = topicUnread.toString(),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (isTopicSelected) trackedScheme.onSecondaryContainer else trackedScheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.Gap))
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -839,11 +1036,22 @@ fun JournalScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = { coroutines.launch { drawerState.open() } }) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Меню",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Меню",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (trackedUnreadTotal > 0 && ui.unreadBadgeFolders) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                            }
+                        }
                     }
                     Text(
                         text = screenTitle,
@@ -895,9 +1103,24 @@ fun JournalScreen(
                 )
 
                 PullToRefreshBox(
-                    isRefreshing = refresh.running,
+                    isRefreshing = refresh.running || trackingChecking,
                     onRefresh = {
-                        state.refreshScope(state.currentScope())
+                        if (query.trackedOnly || activeTrackedTopic != null) {
+                            coroutines.launch {
+                                val res = app.runTrackedTopicsCheck(
+                                    force = true,
+                                    onlyTopicId = activeTrackedTopic?.id,
+                                )
+                                val msg = if (res.totalNewArticles > 0) {
+                                    "Найдено новых статей: ${res.totalNewArticles}"
+                                } else {
+                                    "Новых событий по сюжету нет"
+                                }
+                                snackbar.showSnackbar(msg)
+                            }
+                        } else {
+                            state.refreshScope(state.currentScope())
+                        }
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -979,6 +1202,7 @@ fun JournalScreen(
                                             onToggleStar = { state.toggleStar(row.card) },
                                             onOpenInBrowser = { openInBrowser(row.card) },
                                             onShare = { shareCard(row.card) },
+                                            onTrackTopic = { trackSheetArticleId = row.card.id },
                                             cardSize = ui.cardSize,
                                             cornerRadiusDp = ui.cardCornerRadius,
                                             shortenTitles = ui.shortenTitles,
@@ -1004,6 +1228,7 @@ fun JournalScreen(
                                             onToggleStar = { state.toggleStar(row.left) },
                                             onOpenInBrowser = { openInBrowser(row.left) },
                                             onShare = { shareCard(row.left) },
+                                            onTrackTopic = { trackSheetArticleId = row.left.id },
                                             cornerRadiusDp = ui.cardCornerRadius,
                                             shortenTitles = ui.shortenTitles,
                                             showImage = ui.listImages,
@@ -1018,6 +1243,7 @@ fun JournalScreen(
                                                 onToggleStar = { state.toggleStar(row.right) },
                                                 onOpenInBrowser = { openInBrowser(row.right) },
                                                 onShare = { shareCard(row.right) },
+                                                onTrackTopic = { trackSheetArticleId = row.right.id },
                                                 cornerRadiusDp = ui.cardCornerRadius,
                                                 shortenTitles = ui.shortenTitles,
                                                 showImage = ui.listImages,
@@ -1401,6 +1627,109 @@ fun JournalScreen(
                 app.appScope.launch {
                     app.feedRepository.deleteFeed(feed.id)
                     snackbar.showSnackbar("Канал удалён")
+                }
+            },
+        )
+    }
+
+    // Шторки управления отслеживаемыми новостными сюжетами.
+    if (trackSheetArticleId != null || showNewTrackedTopicSheet || editingTrackedTopic != null) {
+        TrackTopicSheet(
+            app = app,
+            sourceArticleId = trackSheetArticleId,
+            editing = editingTrackedTopic,
+            onDismiss = {
+                trackSheetArticleId = null
+                showNewTrackedTopicSheet = false
+                editingTrackedTopic = null
+            },
+            onSaved = { saved ->
+                val wasEdit = editingTrackedTopic != null
+                trackSheetArticleId = null
+                showNewTrackedTopicSheet = false
+                editingTrackedTopic = null
+                coroutines.launch {
+                    snackbar.showSnackbar(
+                        if (wasEdit) "Настройки сюжета «${saved.title}» сохранены"
+                        else "Сюжет «${saved.title}» добавлен в «Отслеживаемые»"
+                    )
+                }
+            },
+        )
+    }
+
+    drawerTopicSheet?.let { topic ->
+        val subtitle = buildString {
+            append("Запрос: ").append(topic.query)
+            if (!topic.queryEn.isNullOrBlank()) append(" / ").append(topic.queryEn)
+            if (!topic.lastNote.isNullOrBlank()) append(" · ").append(topic.lastNote)
+        }
+        MinisActionSheet(
+            title = topic.title,
+            subtitle = subtitle,
+            onDismiss = { drawerTopicSheet = null },
+            actions = listOf(
+                SheetAction(
+                    title = "Проверить сейчас",
+                    subtitle = "Найти свежие новости и обновить хронику",
+                    icon = Icons.Default.Refresh,
+                    enabled = !trackingChecking,
+                    onClick = {
+                        coroutines.launch {
+                            val res = app.runTrackedTopicsCheck(force = true, onlyTopicId = topic.id)
+                            val msg = if (res.totalNewArticles > 0) {
+                                "Добавлено статей: ${res.totalNewArticles}"
+                            } else {
+                                "Новых событий по «${topic.title}» нет"
+                            }
+                            snackbar.showSnackbar(msg)
+                        }
+                    },
+                ),
+                SheetAction(
+                    title = if (topic.isActive) "Приостановить" else "Возобновить",
+                    subtitle = if (topic.isActive) "Хроника сохранится, поиск будет на паузе" else "Продолжить ежедневную проверку",
+                    icon = Icons.Default.Notifications,
+                    onClick = {
+                        app.appScope.launch {
+                            app.trackedTopics.setActive(topic.id, !topic.isActive)
+                            snackbar.showSnackbar(
+                                if (topic.isActive) "Сюжет на паузе" else "Отслеживание возобновлено"
+                            )
+                        }
+                    },
+                ),
+                SheetAction(
+                    title = "Настроить запрос и срок",
+                    icon = Icons.Default.Edit,
+                    onClick = { editingTrackedTopic = topic },
+                ),
+                SheetAction(
+                    title = "Сохранить хронику на диск (.md)",
+                    subtitle = "Выбрать папку и сохранить всю историю фактов",
+                    icon = Icons.Default.Share,
+                    onClick = { exportChronicle(topic, deleteAfterSave = false) },
+                ),
+                SheetAction(
+                    title = "Завершить отслеживание",
+                    subtitle = "Удалить сюжет (с возможностью сохранить хронику)",
+                    icon = Icons.Default.Delete,
+                    destructive = true,
+                    onClick = { finishTopicSheet = topic },
+                ),
+            ),
+        )
+    }
+
+    finishTopicSheet?.let { topic ->
+        FinishTopicSheet(
+            topic = topic,
+            onDismiss = { finishTopicSheet = null },
+            onSaveAndDelete = { exportChronicle(topic, deleteAfterSave = true) },
+            onDeleteOnly = {
+                app.appScope.launch {
+                    app.trackedTopics.deleteTopic(topic.id)
+                    snackbar.showSnackbar("Сюжет «${topic.title}» завершён")
                 }
             },
         )

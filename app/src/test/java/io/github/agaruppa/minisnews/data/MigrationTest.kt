@@ -152,9 +152,10 @@ class MigrationTest {
             val raw = db.openHelper.readableDatabase
             raw.query("PRAGMA user_version").use { c ->
                 assertTrue(c.moveToFirst())
-                assertEquals("версия схемы поднялась до 2", 2, c.getInt(0))
+                assertEquals("версия схемы поднялась до 3", 3, c.getInt(0))
             }
             assertEquals(listOf(1L), db.savedSearchDao().getAll().map { it.id })
+            assertEquals("новая таблица отслеживаемых сюжетов пуста", 0, db.trackedTopicDao().getAll().size)
         } finally {
             db.close()
         }
@@ -162,9 +163,11 @@ class MigrationTest {
 
     @Test
     fun migrationIsRegisteredOnceInOrder() {
-        assertEquals(1, AppDatabase.MIGRATIONS.size)
+        assertEquals(2, AppDatabase.MIGRATIONS.size)
         assertEquals(1, AppDatabase.MIGRATIONS[0].startVersion)
         assertEquals(2, AppDatabase.MIGRATIONS[0].endVersion)
-        assertEquals(2, AppDatabase.VERSION)
+        assertEquals(2, AppDatabase.MIGRATIONS[1].startVersion)
+        assertEquals(3, AppDatabase.MIGRATIONS[1].endVersion)
+        assertEquals(3, AppDatabase.VERSION)
     }
 }

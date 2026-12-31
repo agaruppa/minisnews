@@ -23,6 +23,9 @@ enum class SettingSection(val title: String) {
     /** 5.6: ИИ и перевод. */
     AI("ИИ и перевод"),
 
+    /** Отслеживаемые новостные сюжеты: расписание, публичные источники, перевод, хроника, пуш. */
+    TRACKING("Отслеживаемые сюжеты"),
+
     /** 5.5/обслуживание: очистка кэша статей, автоудаление, размер хранилища. */
     MAINTENANCE("Очистка статей"),
 
@@ -172,6 +175,36 @@ enum class Setting(
     CLEAN_ARTICLES("clean_articles", SettingType.BOOL, true, SettingSection.AI),
     TRANSLATE_TITLES("translate_titles", SettingType.BOOL, true, SettingSection.AI),
 
+    // --- отслеживаемые сюжеты ---
+    /** Интервал фоновой проверки тем, часов: 24 (1 раз в день) или 12 (2 раза в день). */
+    TRACK_CHECK_INTERVAL_HOURS("track_check_interval_hours", SettingType.INT, 24, SettingSection.TRACKING),
+    /** Максимум финальных статей за одну проверку темы (1 или 2). */
+    TRACK_MAX_ARTICLES("track_max_articles", SettingType.INT, 1, SettingSection.TRACKING),
+    /** Срок отслеживания по умолчанию в днях (7, 14, 30; 0 — бессрочно). */
+    TRACK_DEFAULT_DAYS("track_default_days", SettingType.INT, 14, SettingSection.TRACKING),
+    /** Авто-пауза темы после N дней без новых событий (0 — выкл, 5, 7). */
+    TRACK_QUIET_PAUSE_DAYS("track_quiet_pause_days", SettingType.INT, 7, SettingSection.TRACKING),
+    /** Проверять отслеживаемые сюжеты только по Wi-Fi. */
+    TRACK_WIFI_ONLY("track_wifi_only", SettingType.BOOL, false, SettingSection.TRACKING),
+    /** Публичный источник: Bing News RSS (прямые ссылки и сниппеты). */
+    TRACK_SOURCE_BING("track_source_bing", SettingType.BOOL, true, SettingSection.TRACKING),
+    /** Публичный источник: Google News RSS (широкий охват RU/EN). */
+    TRACK_SOURCE_GOOGLE("track_source_google", SettingType.BOOL, true, SettingSection.TRACKING),
+    /** Локальный источник: поиск совпадений в собственных RSS-подписках (FTS). */
+    TRACK_SOURCE_LOCAL_RSS("track_source_local_rss", SettingType.BOOL, true, SettingSection.TRACKING),
+    /** Языки поиска сюжетов: both — RU + EN, ru — только русский, en — только английский. */
+    TRACK_SEARCH_LANG("track_search_lang", SettingType.STRING, "both", SettingSection.TRACKING),
+    /** Сразу переводить только финальные 1–2 отобранные статьи (не переводя пул кандидатов). */
+    TRACK_TRANSLATE_FINAL("track_translate_final", SettingType.BOOL, true, SettingSection.TRACKING),
+    /** Вести закреплённую живую «Хронику сюжета» с фактами и ссылками. */
+    TRACK_CHRONICLE_ENABLED("track_chronicle_enabled", SettingType.BOOL, true, SettingSection.TRACKING),
+    /** Стиль хроники: bullets — краткие факты, detailed — подробный разбор. */
+    TRACK_CHRONICLE_STYLE("track_chronicle_style", SettingType.STRING, "bullets", SettingSection.TRACKING),
+    /** Пуш-уведомления об обновлениях сюжетов (не чаще 1 раза в сутки после ИИ-проверки). */
+    TRACK_NOTIFY_ENABLED("track_notify_enabled", SettingType.BOOL, true, SettingSection.TRACKING),
+    /** Разрешённое окно отправки пуш-уведомлений: day (09–21), morning (08–12), evening (18–22), any. */
+    TRACK_NOTIFY_WINDOW("track_notify_window", SettingType.STRING, "day", SettingSection.TRACKING),
+
     // --- обслуживание ---
     /** Статьи старше стольких дней удаляются очисткой кэша (0 — не чистить). */
     CLEANUP_DAYS("cleanup_days", SettingType.INT, 30, SettingSection.MAINTENANCE),
@@ -234,6 +267,18 @@ enum class Setting(
      */
     THEME_MODE_MIGRATED(
         "theme_mode_migrated", SettingType.BOOL, false, SettingSection.SERVICE,
+        backupEligible = false, service = true,
+    ),
+    TRACK_LAST_CHECK_AT(
+        "track_last_check_at", SettingType.LONG, 0L, SettingSection.SERVICE,
+        backupEligible = false, service = true,
+    ),
+    TRACK_LAST_PUSH_AT(
+        "track_last_push_at", SettingType.LONG, 0L, SettingSection.SERVICE,
+        backupEligible = false, service = true,
+    ),
+    TRACK_LAST_REPORT(
+        "track_last_report", SettingType.STRING, "", SettingSection.SERVICE,
         backupEligible = false, service = true,
     ),
     ;
