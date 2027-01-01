@@ -141,9 +141,8 @@ class ReaderState(
                 }
             }
             val prefs = settings.current()
-            val bodyTextLen = body?.contentText?.length ?: 0
             val effectivelyLoaded = article.contentLoaded &&
-                (article.cleanedAt != null || bodyTextLen >= FeedRepository.MIN_FULL_CONTENT_CHARS)
+                (article.cleanedAt != null || FeedRepository.isLikelyFullContent(body?.contentHtml))
             val plainFallback = if (blocks.isEmpty()) {
                 body?.contentText?.takeIf { it.isNotBlank() }
                     ?: article.summary?.takeIf { it.isNotBlank() }

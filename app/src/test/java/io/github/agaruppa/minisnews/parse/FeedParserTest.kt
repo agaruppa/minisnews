@@ -297,4 +297,35 @@ class FeedParserTest {
         assertNotNull("полный HTML из description должен попасть в contentHtml", item.contentHtml)
         assertTrue(item.contentHtml!!.contains("<p>"))
     }
+
+    @Test
+    fun `long habr and ars teasers with cut markers are not treated as full articles`() {
+        val longTeaser = "Длинный вводный текст статьи с Хабра, больше шестисот знаков, который заканчивается катом habracut и не является полной статьёй. ".repeat(7)
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"><channel>
+              <title>Habr</title>
+              <item>
+                <title>Статья с катом</title>
+                <link>https://habr.com/ru/articles/1127416/</link>
+                <description><![CDATA[<p>$longTeaser</p> <a href="https://habr.com/ru/articles/1127416/#habracut">Развернуть статью</a>]]></description>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val feed = parser.parse(xml.toByteArray(), baseUrl = "https://habr.com/ru/rss/articles/")
+        val item = feed.items.single()
+        assertNull("тизер с #habracut не должен промоутиться в contentHtml", item.contentHtml)
+
+        val arsHtml = "<p>${"Long Ars Technica intro paragraph. ".repeat(35)}</p>" +
+            "<p><a href=\"https://arstechnica.com/ai/2027/01/test/\">Read full article</a></p>" +
+            "<p><a href=\"https://arstechnica.com/ai/2027/01/test/#comments\">Comments</a></p>"
+        assertTrue(Text.isTruncatedTeaserHtml(arsHtml))
+
+        val vergeHtml = "<p>${"Long Verge intro paragraph. ".repeat(25)} …</p>" +
+            "<p><a href=\"https://www.theverge.com/news/1\">Read the full story at The Verge.</a></p>"
+        assertTrue(Text.isTruncatedTeaserHtml(vergeHtml))
+
+        val fullHtml = "<p>${"Полноценная статья целиком без ката и ссылок на продолжение. ".repeat(20)}</p>"
+        assertFalse(Text.isTruncatedTeaserHtml(fullHtml))
+    }
 }

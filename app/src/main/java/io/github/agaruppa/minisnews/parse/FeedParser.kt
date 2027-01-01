@@ -358,10 +358,12 @@ class FeedParser(private val newParser: () -> XmlPullParser = { Xml.newPullParse
             val cleanTitle = title?.let { Text.clean(it) }?.takeIf { it.isNotEmpty() }
             val link = url ?: Urls.resolve(base, guid)
             // Если в ленте нет отдельного content:encoded / yandex:full-text, но <description>
-            // содержит полноценную HTML-статью (с разметкой абзацев и длиннее тизера) —
-            // сохраняем её и как contentHtml, чтобы читалка показала форматированный текст сразу.
+            // содержит полноценную HTML-статью (с разметкой абзацев, длиннее тизера и БЕЗ
+            // признаков обрезки/ката вроде #habracut или «Читать далее») — сохраняем её и как contentHtml.
             val promotedSummaryHtml = if (content.isNullOrBlank() && summary != null &&
-                Text.hasBlockHtml(summary!!) && Text.clean(summary).length >= FULL_DESCRIPTION_MIN_CHARS
+                Text.hasBlockHtml(summary!!) &&
+                Text.clean(summary).length >= FULL_DESCRIPTION_MIN_CHARS &&
+                !Text.isTruncatedTeaserHtml(summary!!)
             ) {
                 summary
             } else {
@@ -474,6 +476,67 @@ object Text {
 
     /** Есть ли в строке блочная HTML-разметка (абзацы, переносы, заголовки, списки). */
     fun hasBlockHtml(s: String): Boolean = BLOCK_HTML_TAG.containsMatchIn(s)
+
+    private val CUT_HREF_OR_CLASS = Regex(
+        """(?i)(?:#habracut\b|#more(?:-\d+)?\b|class\s*=\s*["'][^"']*\b(?:more-link|read-more|readmore|continue-reading|cut-link)\b)""",
+    )
+
+    private val LAST_ANCHOR = Regex("""(?is)<a\b[^>]*>(.*?)</a>""")
+
+    private val CUT_LINK_TEXT = Regex(
+        """(?iu)^\s*(?:""" +
+            """читать\s+далее|читать\s+дальше|читать\s+полностью|читать\s+целиком|читать\s+на\s+сайте|""" +
+            """развернуть(?:\s+статью)?|продолжить\s+чтение|полная\s+версия|перейти\s+к\s+статье|""" +
+            """вся\s+статья|подробнее|далее(?:\s*[→»…]|\.{2,3})?|""" +
+            """read\s+(?:the\s+)?full\s+(?:article|story|post)|read\s+more|continue\s+reading|""" +
+            """keep\s+reading|view\s+full\s+(?:article|story)|full\s+(?:article|story)|""" +
+            """read\s+the\s+rest|more(?:\s*[→»…]|\.{2,3})""" +
+            """)[\s.!?,:»→…]*$""",
+    )
+
+    private val CUT_TAIL_PHRASE = Regex(
+        """(?iu)(?:\[\s*(?:\.\.\.|…)\s*\]|\bthe\s+post\b.{0,120}\bappeared\s+first\s+on\b)""",
+    )
+
+    private val COMMENTS_ONLY_LINK = Regex("""(?iu)^\s*(?:comments?|комментари[ий]|обсуждение)\s*$""")
+
+    /**
+     * Признак того, что HTML из RSS/Atom — это обрезанный тизер (кат), а не полная статья:
+     * - явный якорь/класс ката (`#habracut`, `#more-123`, `class="more-link"`),
+     * - завершающая ссылка «Читать далее» / «Развернуть статью» / «Read full article» /
+     *   «Read the full story at …» / «Continue reading»,
+     * - хвостовое многоточие `[…]` / `…` перед ссылкой на оригинал.
+     */
+    fun isTruncatedTeaserHtml(html: String?): Boolean {
+        if (html.isNullOrBlank()) return false
+        val tail = if (html.length > 900) html.substring(html.length - 900) else html
+        if (CUT_HREF_OR_CLASS.containsMatchIn(tail)) return true
+        val anchors = LAST_ANCHOR.findAll(tail).toList()
+        // Проверяем последние 2 ссылки (у Ars Technica последняя — "Comments", предпоследняя — "Read full article").
+        for (m in anchors.takeLast(2)) {
+            val anchorText = clean(m.groupValues[1])
+            if (anchorText.isEmpty() || COMMENTS_ONLY_LINK.matches(anchorText)) continue
+            if (CUT_LINK_TEXT.matches(anchorText)) return true
+            if (anchorText.contains("read the full story", ignoreCase = true) ||
+                anchorText.contains("read full article", ignoreCase = true) ||
+                anchorText.contains("continue reading", ignoreCase = true) ||
+                anchorText.contains("читать далее", ignoreCase = true) ||
+                anchorText.contains("читать дальше", ignoreCase = true) ||
+                anchorText.contains("читать полностью", ignoreCase = true) ||
+                anchorText.contains("развернуть статью", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        val plainTail = clean(tail)
+        if (CUT_TAIL_PHRASE.containsMatchIn(plainTail)) return true
+        // Многоточие в конце текста прямо перед завершающей ссылкой на оригинал (как у The Verge: «… Read the full story»).
+        if (anchors.isNotEmpty()) {
+            val beforeLast = clean(tail.substring(0, anchors.last().range.first))
+            if (beforeLast.endsWith("…") || beforeLast.endsWith("...")) return true
+        }
+        return false
+    }
 
     /** Плоский текст (например, из `<yandex:full-text>`) → абзацы `<p>…</p>`. */
     fun plainToHtml(text: String): String {

@@ -48,7 +48,7 @@ object ArticleExtractor {
     /** Внутрь этих элементов не спускаемся: это уже само содержимое. */
     private val LEAF_TAGS = setOf("p", "pre", "blockquote", "figure", "ul", "ol", "table", "h1", "h2")
 
-    /** Явные контейнеры статьи — проверяются первыми. */
+    /** Явные контейнеры статьи — проверяются наравне с резервным скорингом (не перебивают вслепую). */
     private val CONTENT_SELECTORS = listOf(
         "article",
         "main",
@@ -56,6 +56,10 @@ object ArticleExtractor {
         "[itemprop=articleBody] div",
         "[itemtype*=NewsArticle]",
         "[itemtype*=Article]",
+        ".article-formatted-body",
+        ".tm-article-presenter__body",
+        ".tm-article-body",
+        ".material-content",
         ".entry-content",
         ".entry__content",
         ".post-content",
@@ -71,7 +75,6 @@ object ArticleExtractor {
         ".article_text",
         ".articleBody",
         ".post-body",
-        ".tm-article-body",
         ".topic-body__content",
         ".js-mediator-article",
         ".news-text",
@@ -82,9 +85,9 @@ object ArticleExtractor {
         ".markdown-body",
         ".prose",
         ".b-article",
+        "#r_memo",
+        ".chtext",
         ".entry",
-        ".content",
-        "#content",
         ".story",
     )
 
@@ -93,28 +96,28 @@ object ArticleExtractor {
 
     /** Положительные токены class/id для скоринга кандидатов. */
     private val POSITIVE_TOKEN = Regex(
-        "(?i)(^|[-_ ])(article|body|content|entry|main|page|post|text|blog|story|news|prose|markdown|richtext)([-_ ]|$)",
+        "(?i)(^|[-_ ])(article|body|content|entry|main|page|post|text|blog|story|news|prose|markdown|richtext|material|chtext|memo)([-_ ]|$)",
     )
 
     /** Отрицательные токены class/id: списки карточек, сайдбары, попапы, куки-баннеры. */
     private val NEGATIVE_TOKEN = Regex(
         "(?i)(^|[-_ ])(sidebar|side[-_ ]?bar|widget|related|recirc|recommended|popular|trending|" +
             "teaser|teasers|card[-_ ]?list|news[-_ ]?list|feed[-_ ]?list|menu|navbar|breadcrumb|" +
-            "footer|header|popup|modal|cookie|consent|gdpr|banner|promo|sponsor|paywall|subscribe|newsletter)([-_ ]|$)",
+            "footer|header|popup|modal|overlay|dialog|cookie|consent|gdpr|banner|promo|sponsor|paywall|subscribe|newsletter)([-_ ]|$)",
     )
 
-    /** Мусор страницы: в содержимое не входит никогда. */
+    /** Мусор страницы: в содержимое не входит никогда (кроме `<form>`, которая проверяется отдельно). */
     private val PAGE_JUNK_TAGS = setOf(
-        "script", "style", "noscript", "iframe", "form", "button", "input", "select", "textarea",
+        "script", "style", "noscript", "iframe", "button", "input", "select", "textarea",
         "svg", "canvas", "template", "nav", "header", "footer", "aside", "dialog",
     )
 
-    private val PAGE_JUNK_ROLES = setOf("navigation", "complementary", "banner", "contentinfo", "search")
+    private val PAGE_JUNK_ROLES = setOf("navigation", "complementary", "banner", "contentinfo", "search", "dialog", "alertdialog")
 
-    /** Классы/идентификаторы комментариев и оверлеев: их в статье быть не должно. */
+    /** Классы/идентификаторы комментариев, модалок и оверлеев: их в статье быть не должно. */
     private val COMMENT_TOKEN = Regex(
         "(?i)(^|[-_ ])(comments?|commentlist|commentform|disqus|respond|replies|discussion|" +
-            "cookie[-_ ]?banner|cookie[-_ ]?consent|cookie[-_ ]?notice|gdpr[-_ ]?banner)([-_ ]|$)",
+            "modal|popup|cookie[-_ ]?banner|cookie[-_ ]?consent|cookie[-_ ]?notice|gdpr[-_ ]?banner)([-_ ]|$)",
     )
 
     private val HIDDEN_STYLE = Regex("""(?i)\b(?:display\s*:\s*none|visibility\s*:\s*hidden)\b""")
@@ -268,21 +271,32 @@ object ArticleExtractor {
 
     private fun pickCandidate(doc: Document): Element? {
         val body = doc.body()
-        var best: Element? = null
-        var bestScore = 0.0
+        var bestSelector: Element? = null
+        var bestSelectorScore = 0.0
         for (selector in CONTENT_SELECTORS) {
             for (el in body.select(selector)) {
                 val score = scoreOf(el)
-                if (score > bestScore) {
-                    bestScore = score
-                    best = el
+                if (score > bestSelectorScore) {
+                    bestSelectorScore = score
+                    bestSelector = el
                 }
             }
         }
-        if (best != null && best.text().length >= MIN_TEXT) return descend(best)
         val fallback = fallbackCandidate(body)
-        if (fallback != null) return descend(fallback)
-        if (best != null) return descend(best)
+        val fallbackScore = fallback?.let { scoreOf(it) } ?: 0.0
+
+        // Сравниваем явный селектор и скоринг всего документа честно: мелкий блок/попап
+        // с подходящим классом никогда не должен перебить настоящее тело статьи в 5 раз длиннее.
+        val winner = when {
+            bestSelector != null && fallback != null -> {
+                if (fallbackScore > bestSelectorScore * 1.15) fallback else bestSelector
+            }
+            bestSelector != null -> bestSelector
+            fallback != null -> fallback
+            else -> null
+        }
+        if (winner != null && winner.text().length >= MIN_TEXT) return descend(winner)
+        if (winner != null) return descend(winner)
         // совсем короткая страница (заметка, тестовая фикстура) — берём тело целиком
         return body.takeIf { it.text().isNotBlank() }
     }
@@ -313,7 +327,7 @@ object ArticleExtractor {
         return current
     }
 
-    /** Оценка по абзацам: `<p>`, цитаты и текстовые `<div>` без вложенных `<p>` (вёрстка на `<br>`). */
+    /** Оценка по абзацам: `<p>`, цитаты, длинные `<li>` и текстовые `<div>`/`<td>` без вложенных `<p>`. */
     private fun paragraphScore(el: Element): Double {
         var score = 0.0
         for (p in el.select("p, blockquote")) {
@@ -321,17 +335,26 @@ object ArticleExtractor {
             if (text.length < MIN_PARAGRAPH) continue
             score += text.length + 25.0 * text.count { it == ',' }
         }
-        // Сайты без <p>: абзацы прямо в <div> через <br> или голый текст.
-        for (div in el.select("div")) {
-            if (div.selectFirst("p, div, article, section, ul, ol, table") != null) continue
-            val text = div.ownText().trim()
+        // Списки изменений и релиз-ноты (OpenNET, Habr и др.): длинные пункты <li> с текстом, не меню.
+        for (li in el.select("li")) {
+            if (li.selectFirst("p") != null) continue
+            val text = li.text()
+            if (text.length < 40) continue
+            val linkLen = li.select("a").sumOf { it.text().length }
+            if (linkLen * 2 > text.length) continue
+            score += text.length * 0.8 + 15.0 * text.count { it == ',' }
+        }
+        // Сайты без <p>: абзацы прямо в <div>/<td> через <br> или голый текст.
+        for (box in el.select("div, td")) {
+            if (box.selectFirst("p, div, article, section, table") != null) continue
+            val text = box.ownText().trim()
             if (text.length < MIN_PARAGRAPH) continue
             score += text.length + 25.0 * text.count { it == ',' }
         }
         return score
     }
 
-    /** Резервный путь: скоринг блоков по абзацам и текстовым `<div>` (идея Readability). */
+    /** Резервный путь: скоринг блоков по абзацам и текстовым `<div>`/`<td>` (идея Readability). */
     private fun fallbackCandidate(body: Element): Element? {
         val scores = HashMap<Element, Double>()
         for (p in body.select("p, pre, blockquote")) {
@@ -345,13 +368,13 @@ object ArticleExtractor {
                 scores[gp] = (scores[gp] ?: 0.0) + weight / 2.0
             }
         }
-        // Запасной сбор для вёрстки на <div> + <br> без тегов <p>.
-        for (div in body.select("div, section")) {
-            val own = div.ownText().trim()
+        // Запасной сбор для вёрстки на <div>/<td> + <br> без тегов <p>.
+        for (box in body.select("div, section, td")) {
+            val own = box.ownText().trim()
             if (own.length < MIN_PARAGRAPH) continue
             val weight = own.length + 25.0 * own.count { it == ',' }
-            scores[div] = (scores[div] ?: 0.0) + weight
-            div.parent()?.takeIf { it.tagName().lowercase() in SCORE_TAGS }?.let { parent ->
+            scores[box] = (scores[box] ?: 0.0) + weight
+            box.parent()?.takeIf { it.tagName().lowercase() in SCORE_TAGS }?.let { parent ->
                 scores[parent] = (scores[parent] ?: 0.0) + weight / 2.0
             }
         }
@@ -427,21 +450,38 @@ object ArticleExtractor {
     }
 
     private fun dropPageJunk(doc: Document) {
-        val bodyTextLen = doc.body().text().length.coerceAtLeast(1)
+        val body = doc.body()
+        val bodyTextLen = body.text().length.coerceAtLeast(1)
+        val bodyParaScore = paragraphScore(body)
         val found = ArrayList<Element>()
-        for (el in doc.body().allElements) {
-            if (el === doc.body()) continue
+        for (el in body.allElements) {
+            if (el === body) continue
             val tag = el.tagName().lowercase()
             val role = el.attr("role").trim().lowercase()
             if (tag in PAGE_JUNK_TAGS || role in PAGE_JUNK_ROLES) {
                 found.add(el)
                 continue
             }
-            // Скрытые блоки (hidden, display:none, visibility:hidden) — не сносим, если внутри полстраницы.
+            // <form>: мелкие формы (поиск, логин, подписка) сносим, но обёртки всей статьи
+            // (OpenNET, ASP.NET WebForms и т. п.) сохраняем — контролы внутри уже удаляются выше.
+            if (tag == "form") {
+                val formText = el.text().length
+                val wrapsArticle = formText >= 300 && (el.selectFirst("p, article, main, table") != null || formText >= bodyTextLen / 3)
+                if (!wrapsArticle) {
+                    found.add(el)
+                    continue
+                }
+            }
+            // Предохранитель: блок, содержащий ≥ 40% абзацев всей страницы или явный контейнер статьи
+            // (например, обёртка `oc-material-discussion` на Overclockers), не может быть мусором/модалкой.
+            val protectsArticle = (bodyParaScore > 0.0 && paragraphScore(el) >= bodyParaScore * 0.4) ||
+                el.selectFirst("article, main, [itemprop=articleBody], .material-content, .article-formatted-body") != null
+            // Скрытые и модальные блоки (hidden, aria-modal, display:none)
             val hidden = el.hasAttr("hidden") ||
                 el.attr("aria-hidden").equals("true", ignoreCase = true) ||
+                el.attr("aria-modal").equals("true", ignoreCase = true) ||
                 HIDDEN_STYLE.containsMatchIn(el.attr("style"))
-            if (hidden && el.text().length < bodyTextLen / 2) {
+            if (hidden && el.text().length < bodyTextLen / 2 && !protectsArticle) {
                 found.add(el)
                 continue
             }
@@ -449,7 +489,8 @@ object ArticleExtractor {
                 val classTokens = el.attr("class").split(' ', '\t', '\n').filter { it.isNotBlank() }
                 val idTokens = el.attr("id").split(' ', '\t', '\n').filter { it.isNotBlank() }
                 if ((classTokens + idTokens).any { COMMENT_TOKEN.containsMatchIn(camelToDashes(it)) } &&
-                    el.text().length < bodyTextLen / 2
+                    el.text().length < bodyTextLen / 2 &&
+                    !protectsArticle
                 ) {
                     found.add(el)
                 }
@@ -457,7 +498,7 @@ object ArticleExtractor {
         }
         for (el in found) el.remove()
         // комментарии HTML
-        for (node in doc.body().childNodes().toList()) removeComments(node)
+        for (node in body.childNodes().toList()) removeComments(node)
     }
 
     private fun removeComments(node: org.jsoup.nodes.Node) {

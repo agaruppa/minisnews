@@ -324,4 +324,18 @@ class FullTextServiceTest {
         val msg = (outcome as FullTextService.Outcome.Failure).message
         assertTrue("должен быть код 401: $msg", msg.contains("401"))
     }
+
+    @Test
+    fun cachedRssTeaserWithCutLinkIsRefetchedFromSite() = runBlocking {
+        val teaserHtml = "<p>${"Длинный тизер из RSS, превышающий 600 знаков, но обрезанный катом. ".repeat(12)}</p>" +
+            "<a href=\"${base()}/article.html#habracut\">Читать далее</a>"
+        val articleId = seedFeed("${base()}/article.html", html = teaserHtml)
+        assertFalse("тизер с #habracut не должен считаться загруженным", repo.article(articleId)!!.contentLoaded)
+
+        val outcome = service.load(articleId)
+        assertTrue("сервис должен докачать полную статью с сайта, получили $outcome", outcome is FullTextService.Outcome.Ok)
+        assertEquals(1, articleRequests)
+        val text = repo.body(articleId)!!.contentText!!
+        assertTrue(text.contains("Apple планирует серьезно переработать систему уведомлений"))
+    }
 }

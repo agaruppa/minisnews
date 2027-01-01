@@ -573,9 +573,14 @@ class FeedRepository(private val db: AppDatabase) {
          */
         const val MIN_FULL_CONTENT_CHARS = 600
 
-        /** Считается ли HTML из RSS-ленты полным текстом статьи (а не тизером). */
+        /**
+         * Считается ли HTML из RSS-ленты полным текстом статьи (а не тизером с катом
+         * вроде Habr `#habracut`, WordPress `#more-`, Ars Technica «Read full article»,
+         * The Verge «Read the full story»).
+         */
         fun isLikelyFullContent(html: String?): Boolean {
             if (html.isNullOrBlank()) return false
+            if (Text.isTruncatedTeaserHtml(html)) return false
             val plain = ArticleBlocks.plainTextFromHtml(html, null).trim()
             return plain.length >= MIN_FULL_CONTENT_CHARS
         }

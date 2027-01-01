@@ -44,9 +44,9 @@ object AdStrip {
     /** Сколько процентов текста максимум разрешено снести. */
     private const val MAX_REMOVED_PERCENT = 30
 
-    /** Служебные теги: в читалке они не нужны вовсе. */
+    /** Служебные теги: в читалке они не нужны вовсе (`form` обрабатывается отдельно). */
     private val JUNK_TAGS = setOf(
-        "script", "style", "noscript", "iframe", "form", "button", "input", "select", "textarea",
+        "script", "style", "noscript", "iframe", "button", "input", "select", "textarea",
         "svg", "canvas", "template", "link", "meta", "object", "embed", "applet",
     )
 
@@ -157,6 +157,7 @@ object AdStrip {
 
         dropComments(work)
         dropTags(work, JUNK_TAGS)
+        dropSmallForms(work)
         dropFrame(work)
 
         if (options.ads) {
@@ -251,6 +252,17 @@ object AdStrip {
             if (el.tagName().lowercase() in tags) found.add(el)
         }
         for (el in found) el.remove()
+    }
+
+    /** Удаляет мелкие формы (подписка/поиск), но не трогает `<form>`, оборачивающие текст статьи. */
+    private fun dropSmallForms(root: Element) {
+        val found = ArrayList<Element>()
+        for (el in root.allElements) {
+            if (el === root || el.tagName().lowercase() != "form") continue
+            if (hasContentParagraph(el) || el.text().length >= 300) continue
+            found.add(el)
+        }
+        for (el in found) if (inside(el, root)) el.remove()
     }
 
     private fun dropFrame(root: Element) {

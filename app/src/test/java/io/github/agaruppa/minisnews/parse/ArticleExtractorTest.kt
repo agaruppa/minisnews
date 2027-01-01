@@ -284,4 +284,54 @@ class ArticleExtractorTest {
         """.trimIndent()
         assertEquals("https://example.org/amp/news/42", ArticleExtractor.ampUrlOf(html, "https://example.org/news/42"))
     }
+
+    @Test
+    fun preservesArticleWrappedInFormTagLikeOpenNet() {
+        val html = """
+            <html><head><title>Релиз дистрибутива</title></head><body>
+              <div class="dropdown-menu"><div class="menu-item">Информационное сотрудничество</div></div>
+              <form action="/cat.cgi" method="POST">
+                <input type="hidden" name="id" value="1">
+                <table class="ttxt2">
+                  <tr><td class="chtext" id="r_memo">
+                    <p>Представлен выпуск дистрибутива EndeavourOS с новым ядром Linux, обновлённым инсталлятором и поддержкой Wayland.</p>
+                    <p>В новой версии переработаны профили установки, улучшена работа с NVIDIA и добавлена настройка окружений рабочего стола.</p>
+                    <ul>
+                      <li>Ядро Linux обновлено до свежей стабильной ветки с улучшениями планировщика и файловых систем.</li>
+                      <li>Инсталлятор Calamares получил упрощённый мастер разметки дисков и поддержку шифрования.</li>
+                    </ul>
+                  </td></tr>
+                </table>
+              </form>
+            </body></html>
+        """.trimIndent()
+        val e = ArticleExtractor.extract(html, "https://www.opennet.ru/opennews/art.shtml?num=67047")!!
+        assertTrue("текст из <form> сохранён: ${e.contentText}", e.contentText.contains("Представлен выпуск дистрибутива"))
+        assertTrue("список изменений сохранён", e.contentText.contains("Инсталлятор Calamares"))
+        assertFalse("меню не попало", e.contentText.contains("Информационное сотрудничество"))
+    }
+
+    @Test
+    fun ignoresModalContentAndDiscussionWrapperLikeOverclockers() {
+        val html = """
+            <html><head><title>Новости игр</title></head><body>
+              <div class="oc-material-discussion">
+                <div class="sixteen wide column nl-text material-content">
+                  <div class="fr-view">
+                    <p>${"Команда разработчиков рассказала о планах на новую кампанию, балансных правках и обновлении редактора карт. ".repeat(4)}</p>
+                    <p>${"Также были представлены подробности о новых объектах, улучшении генератора случайных карт и сроках тестирования. ".repeat(4)}</p>
+                  </div>
+                </div>
+              </div>
+              <div class="ui tiny modal">
+                <div class="content">
+                  <p>Данный сервис работает пока только для зарегистрированных пользователей. Регистрация займет у вас всего 5 минут, но вы получите доступ к дополнительным функциям и скрытым разделам сайта.</p>
+                </div>
+              </div>
+            </body></html>
+        """.trimIndent()
+        val e = ArticleExtractor.extract(html, "https://overclockers.ru/games/show/1/news")!!
+        assertTrue("настоящая статья извлечена: ${e.contentText}", e.contentText.contains("Команда разработчиков рассказала"))
+        assertFalse("модалка регистрации не перехватила статью", e.contentText.contains("только для зарегистрированных"))
+    }
 }
